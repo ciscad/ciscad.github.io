@@ -51,9 +51,9 @@ function folha(wb, aba, dados) {
   const bloco = [
     ['Data:', aba.data, 'Turno:', aba.turno, true],
     ['Curso:', dados.curso, null],
-    [(aba.d1?.rotulo || 'Disciplina 1') + ':', aba.d1?.nome || '', 'Horário:', aba.d1?.hor || ''],
+    [(aba.d1?.rotulo || 'Disciplina') + ':', aba.d1?.nome || '', 'Horário:', aba.d1?.hor || ''],
     ['Docente:', aba.d1?.doc || '', 'Assinatura:', ''],
-    [(aba.d2?.rotulo || 'Disciplina 2') + ':', aba.d2?.nome || '', 'Horário:', aba.d2?.hor || ''],
+    [(aba.d2?.rotulo || 'Disciplina') + ':', aba.d2?.nome || '', 'Horário:', aba.d2?.hor || ''],
     ['Docente:', aba.d2?.doc || '', 'Assinatura:', ''],
     ['Coordenador:', aba.coord || '', 'Assinatura:', '']];
   const est = c => { c.fill = CINZA; c.border = BORDA; c.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 } };

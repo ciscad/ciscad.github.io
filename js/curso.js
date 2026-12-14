@@ -59,13 +59,12 @@ export function abasPresenca(qts, dias, docentes = {}) {
         const blocos = []; ss.forEach(x => { const ult = blocos[blocos.length - 1]; if (ult && slots.indexOf(x) === ult.fimIdx + 1) { ult.f = x.h.f; ult.fimIdx++ } else blocos.push({ i: x.h.i, f: x.h.f, fimIdx: slots.indexOf(x) }) });
         const nDoc = DISC.find(x => x.c === c)?.doc ?? 2;   // palestra: 1 docente; disciplinas: 2
         const dd = DISC.find(x => x.c === c);
-        return { rotulo: dd?.rotulo || null, nome: (dd?.lista || discCompleto(c)) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
+        // rótulo com o número da disciplina no PPC ("Disciplina 01"); a palestra tem rótulo próprio
+        return { rotulo: dd?.rotulo || `Disciplina ${c}`, nome: (dd?.lista || discCompleto(c).replace(/^\d+\s*–\s*/, '')) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
           doc: [d.d1, d.d2].slice(0, nDoc).map(x => (x || '').trim()).filter(Boolean).join(' e ') };
       });
-      // numera só as disciplinas (a palestra não é disciplina, PPC 8.3)
-      let nd = 0; disc.forEach(x => { if (!x.rotulo) x.rotulo = `Disciplina ${++nd}` });
       // o modelo tem duas linhas de disciplina; a partir da terceira, junta na segunda
-      const d2 = disc.length > 2 ? { rotulo: disc[1].rotulo, nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
+      const d2 = disc.length > 2 ? { rotulo: disc.slice(1).map(x => x.rotulo).join(' / '), nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
       // o PPC não prevê monitor: a lista não tem essa linha
       out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, coord: (docentes.coordenador || '').trim() });
     }
