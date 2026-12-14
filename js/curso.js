@@ -122,7 +122,7 @@ export function resumoFreq(qts, dias, freqs) {
     const f = freqs.find(x => x.data === t.iso && x.turno === t.turno);
     if (!f || !f.status) continue;
     lancados++;
-    const perd = aulasPerdidas(t, f);   // presente e atraso de até 15 min (PPC 15.3 e 16.1) não perdem horas
+    const perd = aulasPerdidas(t, f);   // presente não perde horas
     if (!perd.length) continue;
     if (f.justificada) fJ += perd.length; else fN += perd.length;
     for (const a of perd) porDisc[a.d] = (porDisc[a.d] || 0) + 1;

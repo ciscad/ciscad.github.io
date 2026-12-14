@@ -224,7 +224,7 @@ create table if not exists public.frequencias (
   matricula_id   uuid not null references public.matriculas(id) on delete cascade,
   data           date not null,
   turno          text not null check (turno in ('Manhã','Tarde')),
-  status         text check (status in ('P','F','A')),   -- P presente, A atraso de até 15 min (presente; conduta leve), F falta
+  status         text check (status in ('P','F')),   -- P presente, F falta (no turno inteiro ou só nas horas de "horas")
   horas          text[],           -- falta parcial: início das horas-aula perdidas ('08:00'...); nulo = turno inteiro
   justificada    boolean not null default false,
   doc_caminho    text,             -- documento enviado pelo aluno (bucket documentos)
@@ -236,6 +236,10 @@ create table if not exists public.frequencias (
   primary key (matricula_id, data, turno)
 );
 alter table public.frequencias add column if not exists horas text[];
+-- a opção "atraso até 15 min" saiu: quem tinha esse registro fica como presente
+alter table public.frequencias drop constraint if exists frequencias_status_check;
+update public.frequencias set status = 'P' where status = 'A';
+alter table public.frequencias add constraint frequencias_status_check check (status in ('P','F'));
 
 -- notas por componente: '01','02','03','04','06' (práticas), '07' (prática instrucional),
 -- 'prova' (prova final, 30) e 'rec' (recuperação, 100)

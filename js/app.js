@@ -1161,8 +1161,8 @@ async function exportar() {
 const diasTurma = () => diasUteis(G.turma.inicio, G.turma.fim);
 const cursoEncerrado = () => new Date().toISOString().slice(0, 10) > G.turma.fim;
 const freqReprova = r => r.reprovado && cursoEncerrado();
-// opções de presença por turno (PPC 15.3: atraso acima de 15 min ou ausência é falta; 16.1: atraso de até 15 min é conduta leve)
-const FREQ_OPC = [['P', 'Presente', 'Presente o turno todo'], ['A', 'Atraso até 15 min', 'Conta presença; atraso de até 15 minutos é conduta leve (PPC 16.1)'], ['FP', 'Falta parcial', 'Perdeu só algumas horas-aula do turno (atraso acima de 15 min, saída antecipada ou ausência no meio)'], ['F', 'Falta no turno', 'Faltou o turno inteiro']];
+// opções de presença por turno: presente, falta em parte das horas-aula ou falta no turno inteiro
+const FREQ_OPC = [['P', 'Presente', 'Presente o turno todo'], ['FP', 'Falta parcial', 'Perdeu só algumas horas-aula do turno (atraso acima de 15 min, saída antecipada ou ausência no meio)'], ['F', 'Falta no turno', 'Faltou o turno inteiro']];
 const stDe = f => f.status === 'F' && f.horas && f.horas.length ? 'FP' : f.status || '';
 const rotFalta = (t, f) => { const p = aulasPerdidas(t, f); return stDe(f) === 'FP' ? `Falta parcial: ${p.length} h (${p.map(a => a.i + '–' + a.f).join(', ')})` : 'Falta no turno' };
 const rotTurno = t => `${DIAS_SEM[new Date(t.iso + 'T12:00:00Z').getUTCDay()]} ${fmt(t.iso)} · ${t.turno}`;
@@ -1303,8 +1303,8 @@ ${M.situacao !== 'ativa' ? `<p class="warnbox"><i class="fas fa-user-slash"></i>
 <h3>Quadro de aulas (QTS)</h3>${qtsTabela(G.qts, dias)}
 <h3>Frequência</h3><p class="note">Atraso acima de 15 minutos, saída antecipada ou ausência contam falta nas horas-aula perdidas (PPC 15.3). Faltou? Envie o documento que justifica a falta (atestado, ofício etc.) no turno correspondente. Quem decide se a falta é justificada é a coordenação do curso. Falta não justificada reprova (PPC 15.3).</p>
 <div class="scroll"><table><thead><tr><th>Turno</th><th>Presença</th><th>Justificativa</th></tr></thead><tbody>
-${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><td>${f.status === 'P' ? pill('apto', 'Presente') : f.status === 'A' ? pill('apto', 'Presente (atraso até 15 min)') : f.status === 'F' ? pill(f.justificada ? 'wait' : 'inapto', rotFalta(t, f) + (f.justificada ? ' · justificada' : '')) : `<span class="note">${t.iso > hoje ? 'Ainda não ocorreu' : 'Não lançada'}</span>`}${f.obs ? `<br><span class="note">${esc(f.obs)}</span>` : ''}</td>
-<td>${f.doc_nome ? `<span class="note"><i class="fas fa-paperclip"></i> ${esc(f.doc_nome)} · ${fmtDT(f.doc_em)}</span> ` : ''}${M.situacao === 'ativa' && t.iso <= hoje && !['P', 'A'].includes(f.status) ? `<label class="btn ghost mini"><i class="fas fa-upload"></i> ${f.doc_nome ? 'Trocar' : 'Enviar'} documento<input type="file" hidden data-jus="${t.iso}|${t.turno}" accept=".pdf,.jpg,.jpeg,.png"></label>` : ''}</td></tr>` }).join('')}
+${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><td>${f.status === 'P' ? pill('apto', 'Presente') : f.status === 'F' ? pill(f.justificada ? 'wait' : 'inapto', rotFalta(t, f) + (f.justificada ? ' · justificada' : '')) : `<span class="note">${t.iso > hoje ? 'Ainda não ocorreu' : 'Não lançada'}</span>`}${f.obs ? `<br><span class="note">${esc(f.obs)}</span>` : ''}</td>
+<td>${f.doc_nome ? `<span class="note"><i class="fas fa-paperclip"></i> ${esc(f.doc_nome)} · ${fmtDT(f.doc_em)}</span> ` : ''}${M.situacao === 'ativa' && t.iso <= hoje && f.status !== 'P' ? `<label class="btn ghost mini"><i class="fas fa-upload"></i> ${f.doc_nome ? 'Trocar' : 'Enviar'} documento<input type="file" hidden data-jus="${t.iso}|${t.turno}" accept=".pdf,.jpg,.jpeg,.png"></label>` : ''}</td></tr>` }).join('')}
 </tbody></table></div>
 <h3>Notas</h3><div class="scroll"><table><thead><tr><th>Componente</th><th class="n">Pontos</th><th class="n">Máximo</th></tr></thead><tbody>
 ${COMP.filter(c => c.k !== 'rec' || notas.rec != null || s.k === 'rec').map(c => `<tr><td>${esc(c.t)} <span class="note">· ${esc(c.n)}</span></td><td class="n ${notas[c.k] != null && c.k !== 'rec' && notas[c.k] < c.max * 0.5 ? 'baixo' : ''}">${fmtPts(notas[c.k])}</td><td class="n">${c.max}</td></tr>`).join('')}
