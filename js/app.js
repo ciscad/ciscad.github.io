@@ -1,7 +1,7 @@
 // Processo seletivo CISCAD – página real (GitHub Pages + Supabase)
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { listaPresenca, diasUteis, ufDe } from './presenca.js';
-import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, aulasPerdidas, resumoFreq, situacaoNotas } from './curso.js';
+import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, aulasPerdidas, resumoFreq, situacaoNotas, NATUREZAS, natNome, resumoConduta } from './curso.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, AUDIO_URL, AUDIO_SEGUNDOS, OFICIO_URL, CARTILHA_URL } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -70,7 +70,7 @@ const CSV = ['dataHoraRegistroChamadoUTC,bairro,naturezaInicialDescricao,nrProto
 
 /* ======================= estado ======================= */
 const G = { turmas: [], minhas: [], pend: null, audio: null, user: null, perfil: null, turma: null, inst: [], minutos: 15, step: 0, me: null, slotsCand: [], resultado: null,
-  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], tent: [], qts: null, docentes: {}, mats: [], freqs: [], notas: [], minhasDisc: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
+  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], tent: [], qts: null, docentes: {}, mats: [], freqs: [], notas: [], condutas: [], recursos: [], recSel: [], minhasDisc: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
 
 /* ======================= utilidades ======================= */
 const fmt = d => { const [y, m, dd] = String(d || '').split('-'); return dd ? `${dd}/${m}/${y}` : (d || '') };
@@ -117,7 +117,7 @@ const total = c => { const a = scoreA(c); if (a == null || c.teste.b == null || 
 const docsOk = c => reqList().every(r => c.conf[r.k]);
 const docsSent = c => reqList().filter(r => r.up ? c.docs[r.k] && (r.k !== 'ensino' || c.formaEnsino) : r.k === 'at' ? c.decl.pre : r.k === 'cel' ? c.decl.so && c.decl.ver : c.decl.equip).length;
 const fichaRes = c => { const v = ['com', 'dig', 'disp'].map(k => c.ficha[k]); if (v.some(x => x === '' || x == null)) return ''; const n = v.map(Number); return n.includes(0) || n.reduce((a, b) => a + b, 0) < 4 ? 'inapto' : 'apto' };
-const finalRes = c => c.pre === 'inapto' ? 'inapto' : c.pre !== 'apto' ? '' : fichaRes(c);
+const finalRes = c => c.recFinal ? c.recFinal : c.pre === 'inapto' ? 'inapto' : c.pre !== 'apto' ? '' : fichaRes(c);   // recFinal: revisto em recurso
 
 /* ======================= carga de dados ======================= */
 const TKEY = 'ciscad-turma', MKEY = 'ciscad-modo';
@@ -166,12 +166,14 @@ async function loadCand() {
   const meu = G.slotsCand.find(s => s.meu); if (meu) { G.me.slot = meu.inicio; G.me.slotId = meu.id }
   G.resultado = must(await sb.rpc('meu_resultado', { p_turma: G.turma.id }));
   G.corr = G.me.teste.t0 ? (must(await sb.rpc('meu_teste_correcao', { p_turma: G.turma.id })) || {}) : {};
+  try { G.meusRecSel = must(await sb.from('recursos_selecao').select('*').eq('candidato_id', r.id).order('em')) } catch (e) { G.meusRecSel = [] }
   G.minhaMat = null;
   try {
     G.minhaMat = must(await sb.from('matriculas').select('*').eq('candidato_id', r.id).maybeSingle());
     if (G.minhaMat) {
       const [tc, fq, nt] = await Promise.all([sb.from('turma_curso').select('qts').eq('turma_id', G.turma.id).maybeSingle().then(must), sb.from('frequencias').select('*').eq('matricula_id', G.minhaMat.id).then(must), sb.from('notas').select('*').eq('matricula_id', G.minhaMat.id).then(must)]);
       G.qts = tc?.qts || qtsPadrao(); G.minhasFreqs = fq; G.minhasNotas = nt;
+      [G.minhasCond, G.meusRec] = await Promise.all([sb.from('condutas').select('*').eq('matricula_id', G.minhaMat.id).order('ocorrido_em').then(must), sb.from('recursos').select('*').eq('matricula_id', G.minhaMat.id).order('criado_em', { ascending: false }).then(must)]);
     }
   } catch (e) { G.minhaMat = null }
 }
@@ -194,6 +196,14 @@ async function loadEquipe() {
     const ids = G.mats.map(m => m.id);
     [G.freqs, G.notas] = ids.length ? await Promise.all([sb.from('frequencias').select('*').in('matricula_id', ids).then(must), sb.from('notas').select('*').in('matricula_id', ids).then(must)]) : [[], []];
   } catch (e) { G.mats = []; G.freqs = []; G.notas = [] }
+  try {   // conduta e recursos: a RLS só devolve à CIS e ao coordenador da turma
+    const ids = G.mats.map(m => m.id);
+    [G.condutas, G.recursos] = ids.length ? await Promise.all([sb.from('condutas').select('*').in('matricula_id', ids).order('ocorrido_em').then(must), sb.from('recursos').select('*').in('matricula_id', ids).order('criado_em', { ascending: false }).then(must)]) : [[], []];
+  } catch (e) { G.condutas = []; G.recursos = [] }
+  if (isCis()) {
+    try { G.recSel = must(await sb.from('recursos_selecao').select('*').in('candidato_id', G.cands.map(c => c.id)).order('em')) } catch (e) { G.recSel = [] }
+    G.cands.forEach(c => { const f = G.recSel.filter(r => r.candidato_id === c.id && r.etapa === 'final' && r.decisao === 'deferido').pop(); c.recFinal = f ? f.resultado_novo : null });
+  }
   G.souCoord = isCis() || tem('coordenador') && slot(G.docentes.coordenador).user_id === G.user.id;
   G.minhasDisc = isCis() || G.souCoord ? DISC.map(d => d.c) : tem('docente') ? Object.entries(G.docentes.disc || {}).filter(([, v]) => [v.d1, v.d2].some(x => slot(x).user_id === G.user.id)).map(([k]) => k) : [];
   if (isCis()) {
@@ -411,7 +421,8 @@ function resul(c) {
   const pub = G.resultado != null;
   return `<section class="card"><h2>Resultado</h2>
 <div class="req"><div><b>Pré-qualificação</b><small>${esc(c.motivo || 'Documentos e teste prático')}</small></div><div></div><div>${pill(c.pre)}</div></div>
-<div class="req"><div><b>Resultado final</b><small>${pub ? 'Publicado pela CIS/Sinesp. Recurso pela CIS/Sinesp, no prazo do edital.' : 'Ainda não publicado'}</small></div><div></div><div>${pub ? pill(G.resultado) : pill('')}</div></div></section>`
+<div class="req"><div><b>Resultado final</b><small>${pub ? 'Publicado pela CIS/Sinesp. Recurso por e-mail à CIS/Sinesp ou pelo SEI, no prazo do edital.' : 'Ainda não publicado'}</small></div><div></div><div>${pub ? pill(G.resultado) : pill('')}</div></div>
+${(G.meusRecSel || []).length ? `<h3>Recursos</h3>${G.meusRecSel.map(r => `<div class="req"><div><b>${r.etapa === 'pre' ? 'Pré-qualificação' : 'Resultado final'}: recurso ${r.decisao}</b><small>${r.decisao === 'deferido' ? `Resultado revisto após recurso: ${esc(({ apto: 'Apto', inapto: 'Inapto', pendencia: 'Pendência' })[r.resultado_anterior] || '–')} → ${esc(r.resultado_novo === 'apto' ? 'Apto' : 'Inapto')}. ` : 'Resultado mantido. '}${esc(r.justificativa)} (${esc(r.referencia)}, ${esc(fmtDT(r.em))})</small></div><div></div><div>${pill(r.decisao === 'deferido' ? 'apto' : 'inapto', r.decisao === 'deferido' ? 'Deferido' : 'Indeferido')}</div></div>`).join('')}` : ''}</section>`
 }
 
 const audSeg = () => G.audio ? (+G.audio.segundos || AUDIO_SEGUNDOS) : AUDIO_SEGUNDOS;
@@ -563,12 +574,12 @@ function validCPF(v) {
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
 const isCis = () => tem('cis');
 const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'],
-  ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados e matrícula', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
+  ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados e matrícula', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
-const ABAS_EQ = [['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['qts', 'QTS', 'fa-table-cells']];   // coordenador e docente
+const ABAS_EQ = [['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['qts', 'QTS', 'fa-table-cells']];   // coordenador e docente (conduta e recursos: só coordenador)
 // áreas da CIS: as duas primeiras dependem da turma em trabalho; a última vale para todas
 const AREAS_CIS = [{ k: 'selecao', t: 'Seleção', ic: 'fa-filter', abas: ['turma', 'teste', 'pre', 'agenda', 'entrev'] },
-  { k: 'curso', t: 'Curso', ic: 'fa-graduation-cap', abas: ['qts', 'instr', 'selec', 'freq', 'notas'] },
+  { k: 'curso', t: 'Curso', ic: 'fa-graduation-cap', abas: ['qts', 'instr', 'selec', 'freq', 'notas', 'conduta', 'recursos'] },
   { k: 'geral', t: 'Configurações gerais', ic: 'fa-gears', abas: ['usuarios'], geral: true }];
 const ABAS_GERAIS = AREAS_CIS.filter(a => a.geral).flatMap(a => a.abas);   // valem para todas as turmas
 const areaDe = k => AREAS_CIS.find(a => a.abas.includes(k)) || AREAS_CIS[0];
@@ -578,11 +589,13 @@ function abaInfo(k) {
     entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: `${G.turma.audio ? 'áudio próprio' : 'áudio padrão'} · ${Object.keys(G.gabTurma || {}).length ? 'gabarito próprio' : 'gabarito padrão'}`, equipe: `${G.equipe.length} pessoas`, selec: `${G.cands.filter(c => finalRes(c) === 'apto').length} aptos · ${G.mats.length} matriculados`,
     freq: `${G.mats.length} alunos · ${turnosComAula(G.qts, diasUteis(G.turma.inicio, G.turma.fim)).filter(t => G.freqs.some(f => f.data === t.iso && f.turno === t.turno && f.status)).length} turnos lançados`,
     notas: `${G.notas.filter(n => n.componente !== 'rec').length} de ${G.mats.length * COMP_CURSO.length} notas`,
+    conduta: `${G.condutas.filter(k => !k.anulada).length} registro(s)${G.mats.some(m => m.situacao === 'ativa' && resumoConduta(condDe(m.id)).desligar) ? ' · desligamento a decidir' : ''}`,
+    recursos: `${G.recursos.filter(r => r.status === 'pendente').length} pendente(s) · ${G.recursos.length} no total`,
     qts: G.curso?.qts ? 'QTS próprio' : 'QTS sugerido do PPC', instr: `${DISC.filter(d => ['d1', 'd2'].slice(0, d.doc).every(f => (slot(G.docentes.disc?.[d.c]?.[f]).nome || '').trim())).length} de ${DISC.length} completos`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
 }
 function equipeView() {
   stopAll();
-  const abas = isCis() ? ABAS_CIS : [...(tem('avaliador') ? ABAS_AVAL : []), ...(tem('coordenador') || tem('docente') ? ABAS_EQ : [])];
+  const abas = isCis() ? ABAS_CIS : [...(tem('avaliador') ? ABAS_AVAL : []), ...(tem('coordenador') || tem('docente') ? ABAS_EQ.filter(a => tem('coordenador') || !['conduta', 'recursos'].includes(a[0])) : [])];
   if (!abas.some(a => a[0] === G.aba)) G.aba = abas[0][0];
   const t = G.turma;
   const area = isCis() ? areaDe(G.aba) : null, geral = !!area?.geral;
@@ -605,6 +618,8 @@ ${nav}<div class="row" style="margin:0"><button class="btn ghost" id="atu" type=
   else if (G.aba === 'qts') html += isCis() ? qtsCard() : qtsLeituraCard();
   else if (G.aba === 'freq') html += freqCard();
   else if (G.aba === 'notas') html += notasCard();
+  else if (G.aba === 'conduta') html += condutaCard();
+  else if (G.aba === 'recursos') html += recursosCard();
   else if (G.aba === 'instr') html += instrCard();
   $('#app').innerHTML = html;
   $$('[data-aba], [data-area]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba || b.dataset.area; render(); window.scrollTo(0, 0) });
@@ -709,7 +724,7 @@ ${modo !== 'entrev' ? '' : `<h3>Ficha da entrevista ${c.slot ? `<span class="not
 ${c.pre !== 'apto' ? '<p class="note">Disponível para candidatos aptos na pré-qualificação.</p>' : DIMS.map(d => `<div class="dim"><div><b>${d.t}</b><ol>${d.q.map(q => `<li>${esc(q)}</li>`).join('')}</ol>
 <label style="margin-top:8px">Justificativa<input type="text" data-j="${d.k}" value="${esc(c.ficha.j[d.k] || '')}"></label></div>
 <label>Nível<select data-dim="${d.k}"><option value="">–</option><option value="2" ${c.ficha[d.k] === '2' ? 'selected' : ''}>Atende (2)</option><option value="1" ${c.ficha[d.k] === '1' ? 'selected' : ''}>Atende parcialmente (1)</option><option value="0" ${c.ficha[d.k] === '0' ? 'selected' : ''}>Não atende (0)</option></select></label></div>`).join('') + `<p>Resultado da entrevista: ${pill(fichaRes(c))} <span class="note">Apto sem nenhum "não atende" e com soma de pelo menos 4.</span></p>`}`}
-</section>`
+${cis ? recSelCard(c, modo) : ''}</section>`
 }
 function respostasBC(c) {
   const gb = G.gab.b || [], gc = G.gab.c || {}, t = c.teste;
@@ -853,7 +868,7 @@ function bindEquipe(c) {
   if (isCis()) {
     bindUsuarios(); bindSelec(); bindQts(); bindInstr();
   }
-  bindFreq(); bindNotas();
+  bindFreq(); bindNotas(); bindConduta(); bindRecursos();
   if (isCis()) {
     ($('#pub') || {}).onclick = () => upd(async () => must(await sb.from('turmas').update({ resultado_publicado: !G.turma.resultado_publicado }).eq('id', G.turma.id)), G.turma.resultado_publicado ? 'Publicação desfeita.' : 'Resultado publicado.');
     ($('#exp') || {}).onclick = exportar;
@@ -928,6 +943,7 @@ function bindEquipe(c) {
     const ad = $('#aDesc'); if (ad) ad.onchange = saveA;
     $$('[data-pre]').forEach(b => b.onclick = () => upd(async () => must(await sb.from('candidatos').update({ pre_status: b.dataset.pre, pre_motivo: $('#motivo').value.trim() || null }).eq('id', c.id)), 'Pré-qualificação salva.'));
     ($('#ntLib') || {}).onclick = () => { if (!confirm(`Liberar nova tentativa do teste para ${c.nome}? As respostas e notas atuais vão para o histórico e o teste recomeça do zero.`)) return; upd(async () => must(await sb.rpc('nova_tentativa', { p_cand: c.id, p_motivo: $('#ntMotivo').value.trim() || null })), 'Nova tentativa liberada. Avise o candidato.') };
+    bindRecSel(c);
     ($('#motivo') || {}).onchange = e => upd(async () => must(await sb.from('candidatos').update({ pre_motivo: e.target.value.trim() || null }).eq('id', c.id)), 'Motivo salvo.');
   }
   const saveF = () => { const niveis = {}, just = {}; DIMS.forEach(d => { niveis[d.k] = $(`[data-dim="${d.k}"]`)?.value ?? ''; just[d.k] = $(`[data-j="${d.k}"]`)?.value.trim() ?? '' }); return upd(async () => must(await sb.from('entrevistas').upsert({ candidato_id: c.id, niveis, justificativas: just, atualizado_em: new Date().toISOString(), atualizado_por: G.user.id })), 'Ficha salva.') };
@@ -1169,9 +1185,8 @@ const rotTurno = t => `${DIAS_SEM[new Date(t.iso + 'T12:00:00Z').getUTCDay()]} $
 // QTS só para leitura (coordenador, docente e aluno)
 function qtsTabela(qts, dias) {
   return `<div class="scroll"><table class="qts qtsler"><thead><tr><th>Horário</th>${dias.map((d, n) => `<th>Dia ${n + 1}<br><span class="note">${DIAS_SEM[new Date(d + 'T12:00:00Z').getUTCDay()]} ${fmt(d).slice(0, 5)}</span></th>`).join('')}</tr></thead><tbody>
-${qts.horarios.map((h, k) => `<tr class="${h.p ? 'qp' : ''}"><td class="qh">${esc(h.i)}–${esc(h.f)}</td>${h.p ? `<td colspan="${dias.length}" class="qpl">${esc(h.p)}</td>` : dias.map((_, n) => { const c = qts.dias[n]?.[k]; return `<td class="qc ${c?.d ? 'q' + c.d : ''}">${c?.d ? `<b>${esc(c.d === 'P' ? 'Palestra' : 'Disc. ' + c.d)}</b>${c.a && c.a !== 'Aula' ? `<br><span class="note">${esc(c.a)}</span>` : ''}` : ''}</td>` }).join('')}</tr>`).join('')}
-</tbody></table></div>
-<p class="note">${DISC.map(d => `<b>${esc(d.c === 'P' ? 'Palestra' : 'Disc. ' + d.c)}</b>: ${esc(d.n)}`).join(' · ')}</p>`;
+${qts.horarios.map((h, k) => `<tr class="${h.p ? 'qp' : ''}"><td class="qh">${esc(h.i)}–${esc(h.f)}</td>${h.p ? `<td colspan="${dias.length}" class="qpl">${esc(h.p)}</td>` : dias.map((_, n) => { const c = qts.dias[n]?.[k]; return `<td class="qc ${c?.d ? 'q' + c.d : ''}">${c?.d ? `<span class="qn">${esc(c.d === 'P' ? 'Palestra' : c.d)}</span><b>${esc(c.d === 'P' ? 'Abertura: Ambientação e Ecossistema Sinesp' : DISC.find(d => d.c === c.d)?.n || c.d)}</b>${c.a && c.a !== 'Aula' ? `<span class="qa">${esc(c.a)}</span>` : ''}` : ''}</td>` }).join('')}</tr>`).join('')}
+</tbody></table></div>`;
 }
 function qtsLeituraCard() {
   return `<section class="card"><h2>QTS da ${esc(G.turma.nome)}</h2><p class="lead">Quadro de trabalho semanal da turma. Só a CIS/Sinesp altera o QTS.</p>${qtsTabela(G.qts, diasTurma())}</section>`;
@@ -1289,6 +1304,124 @@ function bindNotas() {
   $$('[data-relig]').forEach(b => b.onclick = async () => { if (!confirm('Reativar a matrícula deste aluno?')) return; try { await run(async () => must(await sb.from('matriculas').update({ situacao: 'ativa', desligamento: null }).eq('id', b.dataset.relig)), 'Matrícula reativada.') } catch (err) { return } await reload() });
 }
 
+/* ======================= conduta e recursos (PPC 13 e 16) ======================= */
+const condDe = mid => G.condutas.filter(k => k.matricula_id === mid);
+const nomeAluno = mid => alunosTurma().find(x => x.m.id === mid)?.c.nome || '—';
+const compNome = k => COMP.find(c => c.k === k)?.t || k;
+const ST_REC = { pendente: ['', 'Pendente'], deferido: ['apto', 'Deferido'], parcial: ['wait', 'Deferido em parte'], indeferido: ['inapto', 'Indeferido'] };
+// o que o recurso contesta, em texto
+function alvoRec(r, conds) {
+  if (r.tipo === 'nota') return `Nota: ${esc(compNome(r.alvo))}`;
+  const k = (conds || []).find(x => x.id === r.alvo);
+  return `Conduta ${esc(natNome(r.valor_anterior || k?.natureza))}${k ? `: <span class="note">${esc(k.descricao)}</span>` : ''}`;
+}
+const valRec = (r, v) => v == null || v === '' ? '–' : r.tipo === 'nota' ? fmtPts(+String(v).replace(',', '.')) : natNome(v);
+const prazoRec = em => new Date(new Date(em).getTime() + 12 * 3600e3);
+
+function condutaCard() {
+  const A = alunosTurma(), ativos = A.filter(x => x.m.situacao === 'ativa');
+  const agora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  return `<section class="card"><h2>Conduta da ${esc(G.turma.nome)}</h2>
+<p class="lead">Pontos de conduta do PPC (16.1), que não se confundem com a nota: leve 10, média 25, grave 50. Conduta gravíssima, ou chegar a 100 pontos, leva ao desligamento imediato (16.3). Cada registro aparece na hora para o aluno, que dá ciência na página e pode recorrer ao coordenador em até 12 horas (PPC 13).</p>
+${A.length ? `<form id="fCond" class="condform"><h3>Novo registro</h3>
+<div class="grid"><label>Aluno<select id="kMat" required><option value="">Escolha</option>${ativos.map(({ m, c }) => `<option value="${m.id}">${esc(c.nome)}</option>`).join('')}</select></label>
+<label>Data e hora do fato<input type="datetime-local" id="kQuando" value="${agora}" required></label>
+<label>Natureza<select id="kNat" required><option value="">Escolha</option>${NATUREZAS.map(n => `<option value="${n.k}">${n.t}${n.p ? ` (${n.p} pontos)` : ' (desligamento imediato)'}</option>`).join('')}</select></label>
+<label class="full">O que aconteceu<textarea id="kDesc" rows="2" required placeholder="Descreva o fato de forma objetiva: o que, quando e quem presenciou."></textarea></label></div>
+<p class="note" id="kEx">Escolha a natureza para ver os exemplos do PPC. Conduta não prevista se enquadra por analogia (16.2).</p>
+<div class="row"><button class="btn red"><i class="fas fa-floppy-disk"></i> Registrar</button></div></form>
+<h3>Situação por aluno</h3><div class="scroll"><table><thead><tr><th>Aluno</th><th class="n">Registros</th><th class="n">Pontos</th><th>Situação</th></tr></thead><tbody>
+${A.map(({ m, c }) => { const r = resumoConduta(condDe(m.id)); return `<tr class="${m.situacao !== 'ativa' ? 'deslig' : ''}"><td><b>${esc(c.nome)}</b></td><td class="n">${r.registros}</td><td class="n"><b>${r.pontos}</b> <span class="note">de 100</span><div class="cbar"><span style="width:${Math.min(100, r.pontos)}%"></span></div></td>
+<td>${m.situacao !== 'ativa' ? pill('inapto', 'Desligado') + (m.desligamento ? `<br><span class="note">${esc(m.desligamento)}</span>` : '') : r.desligar ? `${pill('inapto', r.gravissima ? 'Conduta gravíssima' : '100 pontos ou mais')} <button type="button" class="btn red mini" data-kdesl="${m.id}"><i class="fas fa-user-slash"></i> Desligar (PPC 16.3)</button>` : r.pontos >= 50 ? pill('wait', 'Atenção') : pill('apto', 'Regular')}</td></tr>` }).join('')}
+</tbody></table></div>
+<h3>Registros</h3>${G.condutas.length ? `<div class="scroll"><table><thead><tr><th>Quando</th><th>Aluno</th><th>Natureza</th><th>O que aconteceu</th><th>Ciência do aluno</th><th>Recurso</th><th></th></tr></thead><tbody>
+${[...G.condutas].reverse().map(k => { const rec = G.recursos.find(r => r.tipo === 'conduta' && r.alvo === k.id); return `<tr class="${k.anulada ? 'deslig' : ''}"><td>${esc(fmtDT(k.ocorrido_em))}</td><td>${esc(nomeAluno(k.matricula_id))}</td><td>${esc(natNome(k.natureza))}${k.pontos ? ` <span class="note">${k.pontos} pts</span>` : ''}${k.anulada ? `<br>${pill('', 'Anulada')}` : ''}</td><td>${esc(k.descricao)}${k.anulacao ? `<br><span class="note">${esc(k.anulacao)}</span>` : ''}</td>
+<td>${k.ciencia_em ? esc(fmtDT(k.ciencia_em)) : '<span class="note">aguardando</span>'}</td><td>${rec ? pill(...ST_REC[rec.status]) : `<span class="note">${new Date() > prazoRec(k.em) ? 'prazo encerrado' : 'até ' + esc(fmtDT(prazoRec(k.em)))}</span>`}</td>
+<td>${!k.ciencia_em && !rec ? `<button type="button" class="linkbtn" data-kdel="${k.id}">excluir</button>` : ''}</td></tr>` }).join('')}</tbody></table></div>` : '<p class="note">Nenhum registro de conduta nesta turma.</p>'}` : semAlunos()}</section>`;
+}
+function bindConduta() {
+  const f = $('#fCond');
+  $$('[data-kdesl]').forEach(b => b.onclick = async () => {
+    const nome = nomeAluno(b.dataset.kdesl);
+    if (!confirm(`Desligar ${nome} por conduta (PPC 16.3)? O aluno sai da frequência e da lista de presença; o histórico fica guardado.`)) return;
+    try { await run(async () => must(await sb.from('matriculas').update({ situacao: 'desligada', desligamento: 'Conduta (100 pontos ou conduta gravíssima)' }).eq('id', b.dataset.kdesl)), 'Aluno desligado.') } catch (e) { return }
+    await reload();
+  });
+  $$('[data-kdel]').forEach(b => b.onclick = async () => { if (!confirm('Excluir este registro de conduta? Só é possível antes da ciência do aluno.')) return; try { await run(async () => must(await sb.from('condutas').delete().eq('id', b.dataset.kdel)), 'Registro excluído.') } catch (e) { return } await reload() });
+  if (!f) return;
+  $('#kNat').onchange = e => { const n = NATUREZAS.find(x => x.k === e.target.value); $('#kEx').innerHTML = n ? `<b>Exemplos de conduta ${esc(n.t.toLowerCase())}:</b> ${esc(n.ex)}.${n.p ? '' : ' <b>Leva ao desligamento imediato.</b>'}` : 'Escolha a natureza para ver os exemplos do PPC.' };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const row = { matricula_id: $('#kMat').value, ocorrido_em: new Date($('#kQuando').value).toISOString(), natureza: $('#kNat').value, descricao: $('#kDesc').value.trim(), por: G.user.id };
+    if (!row.descricao) return toast('Descreva o que aconteceu.', true);
+    const antes = resumoConduta(condDe(row.matricula_id)), depois = resumoConduta([...condDe(row.matricula_id), row]);
+    if (!confirm(`Registrar conduta ${natNome(row.natureza).toLowerCase()} para ${nomeAluno(row.matricula_id)}? O aluno vê o registro na hora.${depois.desligar && !antes.desligar ? '\n\nCom este registro, o aluno chega ao desligamento (PPC 16.3).' : ''}`)) return;
+    try { await run(async () => must(await sb.from('condutas').insert(row)), 'Conduta registrada.') } catch (err) { return }
+    await reload();
+  };
+}
+
+function recursosCard() {
+  const L = [...G.recursos].sort((a, b) => (a.status === 'pendente' ? 0 : 1) - (b.status === 'pendente' ? 0 : 1) || b.criado_em.localeCompare(a.criado_em));
+  return `<section class="card"><h2>Recursos da ${esc(G.turma.nome)}</h2>
+<p class="lead">Requerimentos dos alunos contra nota ou registro de conduta, dirigidos ao coordenador do curso em até 12 horas após o lançamento (PPC 13.1). O aluno abre o recurso pela página; a decisão fica registrada e aparece para ele. Deferido em nota: a nova nota substitui a anterior. Deferido em conduta: o registro é anulado; deferido em parte: a natureza muda.</p>
+${L.length ? L.map(r => `<article class="rec ${r.status}"><div class="rechead"><div><b>${esc(nomeAluno(r.matricula_id))}</b> · ${alvoRec(r, G.condutas)}</div><div>${pill(...ST_REC[r.status])}</div></div>
+<p class="note">Aberto em ${esc(fmtDT(r.criado_em))} · valor contestado: <b>${esc(valRec(r, r.valor_anterior))}</b>${r.doc_caminho ? ` · <a href="#" data-rdoc="${esc(r.doc_caminho)}"><i class="fas fa-paperclip"></i> ${esc(r.doc_nome || 'anexo')}</a>` : ''}</p>
+<blockquote>${esc(r.texto)}</blockquote>
+${r.status === 'pendente' ? `<form class="recdec" data-rid="${r.id}"><div class="grid"><label>Decisão<select name="st" required><option value="">Escolha</option><option value="deferido">Deferido</option><option value="parcial">Deferido em parte</option><option value="indeferido">Indeferido</option></select></label>
+<label class="rnovo" hidden>${r.tipo === 'nota' ? `Nova nota (máx. ${COMP.find(c => c.k === r.alvo)?.max ?? 100})<input name="v" type="text" inputmode="decimal">` : `Nova natureza<select name="v"><option value="">Escolha</option>${NATUREZAS.filter(n => n.p && n.k !== r.valor_anterior).map(n => `<option value="${n.k}">${n.t} (${n.p} pontos)</option>`).join('')}</select>`}</label>
+<label class="full">Fundamentação da decisão<textarea name="d" rows="2" required></textarea></label></div><div class="row"><button class="btn red mini"><i class="fas fa-gavel"></i> Registrar decisão</button></div></form>`
+  : `<p class="note">Decidido em ${esc(fmtDT(r.decidido_em))}${r.valor_novo ? ` · novo valor: <b>${esc(valRec(r, r.valor_novo))}</b>` : ''}</p><blockquote class="dec">${esc(r.decisao || '')}</blockquote>`}</article>`).join('') : '<p class="note">Nenhum recurso nesta turma.</p>'}</section>`;
+}
+function bindRecursos() {
+  $$('[data-rdoc]').forEach(a => a.onclick = async e => { e.preventDefault(); try { const d = await run(async () => must(await sb.storage.from('documentos').createSignedUrl(a.dataset.rdoc, 300))); window.open(d.signedUrl, '_blank', 'noopener') } catch (err) { } });
+  $$('form.recdec').forEach(f => {
+    const st = f.querySelector('[name=st]'), nv = f.querySelector('.rnovo');
+    st.onchange = () => { const r = G.recursos.find(x => x.id === f.dataset.rid); nv.hidden = !(st.value === 'parcial' || st.value === 'deferido' && r.tipo === 'nota') };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const r = G.recursos.find(x => x.id === f.dataset.rid), v = nv.hidden ? null : f.querySelector('[name=v]').value.trim();
+      if (!nv.hidden && !v) return toast(r.tipo === 'nota' ? 'Informe a nova nota.' : 'Escolha a nova natureza.', true);
+      if (!confirm(`Registrar a decisão "${ST_REC[st.value][1]}" no recurso de ${nomeAluno(r.matricula_id)}? Não dá para mudar depois.`)) return;
+      try { await run(async () => must(await sb.rpc('decidir_recurso', { p_id: r.id, p_status: st.value, p_decisao: f.querySelector('[name=d]').value, p_valor: v })), 'Decisão registrada.') } catch (err) { return }
+      await reload();
+    };
+  });
+}
+
+/* recursos do processo seletivo (R01, seção 5): registro da decisão pela CIS */
+function recSelCard(c, modo) {
+  const L = G.recSel.filter(r => r.candidato_id === c.id), etapa = modo === 'entrev' ? 'final' : 'pre';
+  const atual = etapa === 'pre' ? c.pre : finalRes(c);
+  return `<h3>Recursos do processo seletivo</h3>
+${L.length ? `<div class="scroll"><table><thead><tr><th>Quando</th><th>Etapa</th><th>Decisão</th><th>Resultado</th><th>Justificativa</th><th>Referência</th></tr></thead><tbody>${L.map(r => `<tr><td>${esc(fmtDT(r.em))}</td><td>${r.etapa === 'pre' ? 'Pré-qualificação' : 'Resultado final'}</td><td>${pill(r.decisao === 'deferido' ? 'apto' : 'inapto', r.decisao === 'deferido' ? 'Deferido' : 'Indeferido')}</td>
+<td>${r.decisao === 'deferido' ? `${pill(r.resultado_anterior || '', ({ apto: 'Apto', inapto: 'Inapto', pendencia: 'Pendência' })[r.resultado_anterior] || '–')} → ${pill(r.resultado_novo)}` : '<span class="note">mantido</span>'}</td><td>${esc(r.justificativa)}</td><td>${esc(r.referencia)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Nenhum recurso registrado para este candidato.</p>'}
+<details class="recsel"><summary>Registrar decisão de recurso (${etapa === 'pre' ? 'pré-qualificação' : 'resultado final'})</summary>
+<p class="note">O candidato recorre por e-mail à CIS/Sinesp ou pelo SEI, no prazo do edital. Registre aqui a decisão: se mudar o resultado, a página guarda o anterior e mostra ao candidato que o resultado foi revisto após recurso, com a justificativa. Resultado atual: ${pill(atual)}.</p>
+<form id="fRecSel" data-etapa="${etapa}"><div class="grid"><label>Decisão<select id="rsDec" required><option value="">Escolha</option><option value="deferido">Deferido (muda o resultado)</option><option value="indeferido">Indeferido (mantém)</option></select></label>
+<label id="rsNovoL" hidden>Novo resultado<select id="rsNovo"><option value="apto">Apto</option><option value="inapto">Inapto</option></select></label>
+<label>Referência do recurso<input type="text" id="rsRef" required placeholder="E-mail de 12/03 ou SEI nº 08020.000000/2027-00"></label>
+<label class="full">Justificativa (aparece para o candidato)<textarea id="rsJust" rows="2" required></textarea></label></div>
+<div class="row"><button class="btn red mini"><i class="fas fa-gavel"></i> Registrar decisão</button></div></form></details>`;
+}
+function bindRecSel(c) {
+  const f = $('#fRecSel'); if (!f) return;
+  $('#rsDec').onchange = e => { $('#rsNovoL').hidden = e.target.value !== 'deferido' };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const etapa = f.dataset.etapa, dec = $('#rsDec').value, novo = dec === 'deferido' ? $('#rsNovo').value : null, ant = etapa === 'pre' ? c.pre || null : finalRes(c) || null;
+    if (dec === 'deferido' && novo === ant) return toast('O novo resultado é igual ao atual. Se o recurso não muda o resultado, registre como indeferido.', true);
+    if (!confirm(`Registrar o recurso de ${c.nome} como ${dec}?${novo ? ` O resultado ${etapa === 'pre' ? 'da pré-qualificação' : 'final'} passa a ${novo}.` : ''}`)) return;
+    try {
+      await run(async () => {
+        must(await sb.from('recursos_selecao').insert({ candidato_id: c.id, etapa, decisao: dec, resultado_anterior: ant, resultado_novo: novo, justificativa: $('#rsJust').value.trim(), referencia: $('#rsRef').value.trim(), por: G.user.id }));
+        if (novo && etapa === 'pre') must(await sb.from('candidatos').update({ pre_status: novo, pre_motivo: 'Revisto após recurso: ' + $('#rsJust').value.trim() }).eq('id', c.id));
+      }, 'Decisão do recurso registrada.');
+    } catch (err) { return }
+    await reload();
+  };
+}
+
 /* etapa "Curso" do aluno matriculado */
 function cursoAluno() {
   const M = G.minhaMat, dias = diasTurma(), fr = resumoFreq(G.qts, dias, G.minhasFreqs), notas = Object.fromEntries(G.minhasNotas.map(n => [n.componente, n.pontos == null ? null : +n.pontos]));
@@ -1308,9 +1441,49 @@ ${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><t
 </tbody></table></div>
 <h3>Notas</h3><div class="scroll"><table><thead><tr><th>Componente</th><th class="n">Pontos</th><th class="n">Máximo</th></tr></thead><tbody>
 ${COMP.filter(c => c.k !== 'rec' || notas.rec != null || s.k === 'rec').map(c => `<tr><td>${esc(c.t)} <span class="note">· ${esc(c.n)}</span></td><td class="n ${notas[c.k] != null && c.k !== 'rec' && notas[c.k] < c.max * 0.5 ? 'baixo' : ''}">${fmtPts(notas[c.k])}</td><td class="n">${c.max}</td></tr>`).join('')}
-</tbody></table></div></section>`;
+</tbody></table></div>
+${condutaAluno()}${recursosAluno()}</section>`;
+}
+function condutaAluno() {
+  const L = G.minhasCond || [], r = resumoConduta(L);
+  return `<h3>Conduta</h3><p class="note">Pontos de conduta (PPC 16), que não se confundem com a nota: leve 10, média 25, grave 50. Conduta gravíssima ou 100 pontos levam ao desligamento. Você tem <b>${r.pontos} ponto(s)</b>.</p>
+${L.length ? `<div class="scroll"><table><thead><tr><th>Quando</th><th>Natureza</th><th>O que aconteceu</th><th>Ciência</th></tr></thead><tbody>${[...L].reverse().map(k => `<tr class="${k.anulada ? 'deslig' : ''}"><td>${esc(fmtDT(k.ocorrido_em))}</td><td>${esc(natNome(k.natureza))}${k.pontos ? ` <span class="note">${k.pontos} pts</span>` : ''}${k.anulada ? `<br>${pill('', 'Anulada em recurso')}` : ''}</td><td>${esc(k.descricao)}</td>
+<td>${k.ciencia_em ? `<span class="note">ciente em ${esc(fmtDT(k.ciencia_em))}</span>` : `<button type="button" class="btn ghost mini" data-cien="${k.id}"><i class="fas fa-check"></i> Dar ciência</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Nenhum registro de conduta.</p>'}`;
+}
+// itens que ainda podem ser contestados: nota ou conduta lançada há menos de 12 horas, sem recurso pendente
+function alvosRecurso() {
+  const agora = new Date(), pend = (t, a) => (G.meusRec || []).some(r => r.tipo === t && r.alvo === a && r.status === 'pendente');
+  const notas = (G.minhasNotas || []).filter(n => n.pontos != null && agora <= prazoRec(n.em) && !pend('nota', n.componente)).map(n => ({ v: 'nota|' + n.componente, t: `Nota: ${compNome(n.componente)} (${fmtPts(+n.pontos)})`, ate: prazoRec(n.em) }));
+  const conds = (G.minhasCond || []).filter(k => !k.anulada && agora <= prazoRec(k.em) && !pend('conduta', k.id)).map(k => ({ v: 'conduta|' + k.id, t: `Conduta ${natNome(k.natureza).toLowerCase()} de ${fmtDT(k.ocorrido_em)}`, ate: prazoRec(k.em) }));
+  return [...notas, ...conds];
+}
+function recursosAluno() {
+  const L = G.meusRec || [], alvos = alvosRecurso();
+  return `<h3>Recursos</h3><p class="note">Você pode recorrer de uma nota ou de um registro de conduta por requerimento ao coordenador do curso, em até 12 horas depois que ele aparece aqui (PPC 13.1).</p>
+${alvos.length ? `<form id="fRec" class="recform"><div class="grid"><label class="full">Recorrer de<select id="rAlvo" required><option value="">Escolha</option>${alvos.map(a => `<option value="${esc(a.v)}">${esc(a.t)} · prazo até ${esc(fmtDT(a.ate))}</option>`).join('')}</select></label>
+<label class="full">Fundamentos do recurso<textarea id="rTexto" rows="3" required placeholder="Explique o que você contesta e por quê. Cite a tarefa, o critério ou o fato."></textarea></label>
+<label class="full">Anexo (opcional: PDF, JPG ou PNG de até 10 MB)<input type="file" id="rArq" accept=".pdf,.jpg,.jpeg,.png"></label></div>
+<div class="row"><button class="btn red"><i class="fas fa-paper-plane"></i> Enviar recurso</button></div></form>` : '<p class="note">Nenhuma nota ou registro de conduta dentro do prazo de recurso agora.</p>'}
+${L.length ? `<div class="scroll"><table><thead><tr><th>Aberto em</th><th>Sobre</th><th>Situação</th><th>Decisão</th></tr></thead><tbody>${L.map(r => `<tr><td>${esc(fmtDT(r.criado_em))}</td><td>${alvoRec(r, G.minhasCond)}<br><span class="note">${esc(r.texto)}</span></td><td>${pill(...ST_REC[r.status])}</td>
+<td>${r.status === 'pendente' ? '<span class="note">aguardando o coordenador</span>' : `${esc(r.decisao || '')}${r.valor_novo ? `<br><span class="note">novo valor: ${esc(valRec(r, r.valor_novo))}</span>` : ''}`}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 function bindCursoAluno() {
+  $$('[data-cien]').forEach(b => b.onclick = async () => { try { await run(async () => must(await sb.rpc('dar_ciencia', { p_id: b.dataset.cien })), 'Ciência registrada.') } catch (e) { return } await reload() });
+  const fr = $('#fRec');
+  if (fr) fr.onsubmit = async e => {
+    e.preventDefault();
+    const [tipo, alvo] = $('#rAlvo').value.split('|'), f = $('#rArq').files[0];
+    if (f && f.size > 10 * 1024 * 1024) return toast('Arquivo acima de 10 MB.', true);
+    if (!confirm('Enviar o recurso ao coordenador do curso? Depois de enviado, não dá para editar.')) return;
+    try {
+      await run(async () => {
+        let path = null;
+        if (f) { path = `${G.user.id}/recursos/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, '_')}`; must(await sb.storage.from('documentos').upload(path, f, { contentType: f.type || undefined, upsert: false })) }
+        must(await sb.rpc('abrir_recurso', { p_mat: G.minhaMat.id, p_tipo: tipo, p_alvo: alvo, p_texto: $('#rTexto').value, p_caminho: path, p_nome: f ? f.name : null }));
+      }, 'Recurso enviado ao coordenador.');
+    } catch (err) { return }
+    await reload();
+  };
   $$('[data-jus]').forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
     if (f.size > 10 * 1024 * 1024) return toast('Arquivo acima de 10 MB.', true);

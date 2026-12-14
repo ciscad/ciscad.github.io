@@ -253,6 +253,59 @@ create table if not exists public.notas (
   primary key (matricula_id, componente)
 );
 
+-- conduta (PPC 16): registros da coordenação, com ciência do aluno. Pontos pela natureza;
+-- gravíssima não soma pontos: leva ao desligamento imediato (16.3)
+create table if not exists public.condutas (
+  id            uuid primary key default gen_random_uuid(),
+  matricula_id  uuid not null references public.matriculas(id) on delete cascade,
+  ocorrido_em   timestamptz not null,
+  natureza      text not null check (natureza in ('leve','media','grave','gravissima')),
+  pontos        int generated always as (case natureza when 'leve' then 10 when 'media' then 25 when 'grave' then 50 else 0 end) stored,
+  descricao     text not null,
+  por           uuid references auth.users(id),
+  em            timestamptz not null default now(),
+  ciencia_em    timestamptz,
+  anulada       boolean not null default false,   -- anulada em recurso
+  anulacao      text
+);
+create index if not exists condutas_mat on public.condutas (matricula_id);
+
+-- recursos do aluno (PPC 13): requerimento individual ao coordenador, em até 12 h,
+-- contra uma nota (alvo = componente) ou um registro de conduta (alvo = id da conduta)
+create table if not exists public.recursos (
+  id              uuid primary key default gen_random_uuid(),
+  matricula_id    uuid not null references public.matriculas(id) on delete cascade,
+  tipo            text not null check (tipo in ('nota','conduta')),
+  alvo            text not null,
+  valor_anterior  text,
+  texto           text not null,
+  doc_caminho     text,
+  doc_nome        text,
+  criado_em       timestamptz not null default now(),
+  status          text not null default 'pendente' check (status in ('pendente','deferido','parcial','indeferido')),
+  decisao         text,
+  valor_novo      text,
+  decidido_por    uuid references auth.users(id),
+  decidido_em     timestamptz
+);
+create index if not exists recursos_mat on public.recursos (matricula_id);
+
+-- recursos do processo seletivo (R01, seção 5): a CIS registra a decisão, com justificativa e
+-- referência (e-mail ou SEI); a página guarda o resultado anterior e mostra ao candidato que foi revisto
+create table if not exists public.recursos_selecao (
+  id                  uuid primary key default gen_random_uuid(),
+  candidato_id        uuid not null references public.candidatos(id) on delete cascade,
+  etapa               text not null check (etapa in ('pre','final')),
+  decisao             text not null check (decisao in ('deferido','indeferido')),
+  resultado_anterior  text,
+  resultado_novo      text check (resultado_novo in ('apto','inapto')),
+  justificativa       text not null,
+  referencia          text not null,
+  por                 uuid references auth.users(id),
+  em                  timestamptz not null default now()
+);
+create index if not exists recsel_cand on public.recursos_selecao (candidato_id);
+
 create or replace function public.slot_uid(j jsonb) returns uuid
 language sql immutable as $$
   select case when jsonb_typeof(j) = 'object' and coalesce(j->>'user_id','') <> '' then (j->>'user_id')::uuid end
@@ -345,6 +398,9 @@ alter table public.turma_curso   enable row level security;
 alter table public.matriculas    enable row level security;
 alter table public.frequencias   enable row level security;
 alter table public.notas         enable row level security;
+alter table public.condutas      enable row level security;
+alter table public.recursos      enable row level security;
+alter table public.recursos_selecao enable row level security;
 alter table public.config        enable row level security;
 alter table public.horarios      enable row level security;
 alter table public.entrevistas   enable row level security;
@@ -419,6 +475,20 @@ create policy notas_doc on public.notas for all to authenticated
   with check (public.disc_do_componente(componente) = any (public.disc_docente(public.turma_da_matricula(matricula_id))));
 create policy notas_le on public.notas for select to authenticated
   using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+-- conduta: CIS e coordenador da turma registram; o aluno lê a própria (ciência pela RPC dar_ciencia)
+create policy cond_cis on public.condutas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy cond_coord on public.condutas for all to authenticated
+  using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
+create policy cond_le on public.condutas for select to authenticated
+  using (exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+-- recursos do curso: o aluno abre pela RPC abrir_recurso e lê os seus; CIS e coordenador leem, e decidem pela RPC decidir_recurso
+create policy rec_le on public.recursos for select to authenticated
+  using (public.eh_cis() or public.eh_coord(public.turma_da_matricula(matricula_id))
+         or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+-- recursos do processo seletivo: a CIS registra; o candidato lê os seus
+create policy recsel_cis on public.recursos_selecao for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy recsel_le on public.recursos_selecao for select to authenticated
+  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
 create policy gabt_cis on public.gabarito_turma for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy cfg_le on public.config for select to anon, authenticated using (true);
 create policy cfg_cis on public.config for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
@@ -651,6 +721,10 @@ begin
   if c.id is null then return null; end if;
   select * into t from turmas where id = c.turma_id;
   if not t.resultado_publicado then return null; end if;
+  -- resultado final revisto em recurso (R01, seção 5)
+  if exists (select 1 from recursos_selecao r where r.candidato_id = c.id and r.etapa = 'final' and r.decisao = 'deferido') then
+    return (select r.resultado_novo from recursos_selecao r where r.candidato_id = c.id and r.etapa = 'final' and r.decisao = 'deferido' order by r.em desc limit 1);
+  end if;
   if c.pre_status is distinct from 'apto' then return 'inapto'; end if;
   select * into e from entrevistas where candidato_id = c.id;
   if e.candidato_id is null then return 'inapto'; end if;
@@ -698,7 +772,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes','turma_curso','matriculas','frequencias','notas'] loop
+  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes','turma_curso','matriculas','frequencias','notas','condutas','recursos','recursos_selecao'] loop
     execute format('drop trigger if exists auditoria on public.%I', t);
     execute format('create trigger auditoria after insert or update or delete on public.%I for each row execute function public.trg_evento()', t);
   end loop;
@@ -957,3 +1031,82 @@ create policy docs_coord_le on storage.objects for select to authenticated
   using (bucket_id = 'documentos' and exists (
     select 1 from public.frequencias f join public.matriculas m on m.id = f.matricula_id
     where f.doc_caminho = name and public.eh_coord(m.turma_id)));
+
+-- ---------------------------------------------------------------------
+-- Conduta e recursos do curso
+-- ---------------------------------------------------------------------
+-- o aluno dá ciência de um registro de conduta seu
+drop function if exists public.dar_ciencia(uuid);
+create or replace function public.dar_ciencia(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update condutas k set ciencia_em = coalesce(k.ciencia_em, now())
+  from matriculas m where m.id = k.matricula_id and k.id = p_id and m.user_id = auth.uid();
+  if not found then raise exception 'Registro não encontrado.'; end if;
+end $$;
+
+-- o aluno abre um recurso contra uma nota ou um registro de conduta seu, em até 12 h (PPC 13.1).
+-- O prazo conta do lançamento da nota (ou da última alteração) e do registro da conduta, que aparecem na hora para o aluno.
+drop function if exists public.abrir_recurso(uuid, text, text, text, text, text);
+create or replace function public.abrir_recurso(p_mat uuid, p_tipo text, p_alvo text, p_texto text, p_caminho text default null, p_nome text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare m matriculas; desde timestamptz; ant text; novo uuid;
+begin
+  select * into m from matriculas where id = p_mat;
+  if m.id is null or m.user_id <> auth.uid() then raise exception 'Matrícula não encontrada.'; end if;
+  if coalesce(trim(p_texto), '') = '' then raise exception 'Escreva os fundamentos do recurso.'; end if;
+  if p_caminho is not null and p_caminho not like auth.uid()::text || '/%' then raise exception 'Caminho de arquivo inválido.'; end if;
+  if p_tipo = 'nota' then
+    select em, pontos::text into desde, ant from notas where matricula_id = p_mat and componente = p_alvo;
+    if desde is null then raise exception 'Essa nota ainda não foi lançada.'; end if;
+  elsif p_tipo = 'conduta' then
+    select em, natureza into desde, ant from condutas where id::text = p_alvo and matricula_id = p_mat and not anulada;
+    if desde is null then raise exception 'Registro de conduta não encontrado.'; end if;
+  else raise exception 'Tipo de recurso inválido.';
+  end if;
+  if now() > desde + interval '12 hours' then raise exception 'O prazo de 12 horas para recorrer terminou (PPC 13.1).'; end if;
+  if exists (select 1 from recursos where matricula_id = p_mat and tipo = p_tipo and alvo = p_alvo and status = 'pendente') then
+    raise exception 'Já há um recurso pendente sobre esse item.';
+  end if;
+  insert into recursos (matricula_id, tipo, alvo, valor_anterior, texto, doc_caminho, doc_nome)
+  values (p_mat, p_tipo, p_alvo, ant, trim(p_texto), p_caminho, p_nome) returning id into novo;
+  perform registrar_evento(m.candidato_id, 'recurso_aberto', jsonb_build_object('tipo', p_tipo, 'alvo', p_alvo));
+  return novo;
+end $$;
+
+-- a coordenação (ou a CIS) decide o recurso. Deferido ou parcial em nota: grava a nova nota.
+-- Deferido em conduta: anula o registro; parcial em conduta: muda a natureza.
+drop function if exists public.decidir_recurso(uuid, text, text, text);
+create or replace function public.decidir_recurso(p_id uuid, p_status text, p_decisao text, p_valor text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare r recursos; t uuid; v numeric;
+begin
+  select * into r from recursos where id = p_id;
+  if r.id is null then raise exception 'Recurso não encontrado.'; end if;
+  t := turma_da_matricula(r.matricula_id);
+  if not (eh_cis() or eh_coord(t)) then raise exception 'Só a coordenação do curso decide recursos.'; end if;
+  if r.status <> 'pendente' then raise exception 'Esse recurso já foi decidido.'; end if;
+  if p_status not in ('deferido','parcial','indeferido') then raise exception 'Decisão inválida.'; end if;
+  if coalesce(trim(p_decisao), '') = '' then raise exception 'Escreva a fundamentação da decisão.'; end if;
+  if r.tipo = 'nota' and p_status in ('deferido','parcial') then
+    begin v := replace(p_valor, ',', '.')::numeric; exception when others then raise exception 'Informe a nova nota.'; end;
+    if v is null or v < 0 or v > (case r.alvo when '01' then 7 when '02' then 14 when '03' then 10 when '04' then 21 when '06' then 7 when '07' then 11 when 'prova' then 30 else 100 end)
+      then raise exception 'Nota fora da faixa do componente.'; end if;
+    update notas set pontos = v, por = auth.uid(), em = now() where matricula_id = r.matricula_id and componente = r.alvo;
+  elsif r.tipo = 'conduta' and p_status = 'deferido' then
+    update condutas set anulada = true, anulacao = 'Recurso deferido: ' || trim(p_decisao) where id::text = r.alvo;
+  elsif r.tipo = 'conduta' and p_status = 'parcial' then
+    if p_valor not in ('leve','media','grave') then raise exception 'Escolha a nova natureza da conduta.'; end if;
+    update condutas set natureza = p_valor where id::text = r.alvo;
+  end if;
+  update recursos set status = p_status, decisao = trim(p_decisao), valor_novo = case when p_status = 'indeferido' then null else p_valor end,
+    decidido_por = auth.uid(), decidido_em = now() where id = p_id;
+end $$;
+revoke all on function public.dar_ciencia(uuid), public.abrir_recurso(uuid, text, text, text, text, text), public.decidir_recurso(uuid, text, text, text) from public, anon;
+grant execute on function public.dar_ciencia(uuid), public.abrir_recurso(uuid, text, text, text, text, text), public.decidir_recurso(uuid, text, text, text) to authenticated;
+
+-- coordenador abre os anexos dos recursos dos alunos da sua turma
+drop policy if exists docs_coord_rec on storage.objects;
+create policy docs_coord_rec on storage.objects for select to authenticated
+  using (bucket_id = 'documentos' and exists (
+    select 1 from public.recursos r where r.doc_caminho = name and public.eh_coord(public.turma_da_matricula(r.matricula_id))));

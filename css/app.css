@@ -367,3 +367,19 @@ table.notas input.nota{width:54px}table.notas th{padding-left:6px;padding-right:
 table.freq .pf .chips{flex-wrap:wrap}
 table.freq .horas{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:6px 8px;background:#fff7ef;border:1px solid #f7c9a0;border-radius:6px;font-size:13px}
 table.freq .horas label{white-space:nowrap}
+/* QTS com o nome das disciplinas */
+table.qtsler td.qc{vertical-align:top;line-height:1.25}
+table.qtsler td.qc .qn{display:block;font-size:11px;font-weight:700;color:#16597B;letter-spacing:.02em}
+table.qtsler td.qc b{display:block;font-size:13px;font-weight:600}
+table.qtsler td.qc .qa{display:block;font-size:11px;color:#9a5b00;margin-top:2px}
+/* conduta e recursos */
+.condform{background:#f6f9fc;border:1px solid #dbe4ec;border-radius:8px;padding:12px 16px;margin:10px 0 16px}
+.cbar{height:6px;background:#e5ebf0;border-radius:3px;margin-top:4px;min-width:90px}.cbar span{display:block;height:100%;background:#F47920;border-radius:3px}
+article.rec{border:1px solid #dbe4ec;border-left:5px solid #F47920;border-radius:8px;padding:12px 16px;margin:12px 0;background:#fff}
+article.rec.deferido{border-left-color:#2e8540}article.rec.indeferido{border-left-color:#b3261e}article.rec.parcial{border-left-color:#d9a400}
+.rechead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+article.rec blockquote{margin:8px 0;padding:8px 12px;background:#f6f9fc;border-left:3px solid #c9d5df;white-space:pre-wrap}
+article.rec blockquote.dec{background:#f1f8f2;border-left-color:#2e8540}
+details.recsel{margin-top:10px;border:1px solid #dbe4ec;border-radius:8px;padding:8px 14px}details.recsel summary{cursor:pointer;font-weight:600;color:#0C326F}
+.recform{background:#f6f9fc;border:1px solid #dbe4ec;border-radius:8px;padding:12px 16px;margin:8px 0 14px}
+table.qtsler{table-layout:fixed;width:100%;min-width:720px}table.qtsler th:first-child,table.qtsler td.qh{width:105px}

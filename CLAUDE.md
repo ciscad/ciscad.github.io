@@ -46,7 +46,9 @@
 - **Correção vista pelo candidato:** só certo/errado por item, **sem** mostrar a resposta certa, porque o teste é o mesmo para todos.
 - **Documentos:** ficam no bucket privado `documentos`, em `<user_id>/...`. A CIS abre por URL assinada.
 - **Perfis:** a tabela `perfis` guarda **vários papéis por pessoa** na coluna `papeis text[]` (`cis`, `avaliador`, `coordenador`, `docente`; a antiga coluna `papel` foi migrada e removida). `tem_papel(p)` testa o papel; `definir_perfil(p_email, p_papeis text[], p_nome)` grava (lista vazia tira da equipe; ninguém tira o próprio `cis`). Aluno não é papel: é quem tem matrícula. Quem tem só coordenador/docente vê só as turmas em que está ligado, pela conta, na aba Instrutores (`turma_curso.docentes`, vagas `{nome, user_id}`); CIS e avaliador veem todas. As vagas só aceitam contas com o papel (coordenador ou docente), e `eh_coord`/`disc_docente` também exigem o papel. Funções de RLS: `eh_coord`, `disc_docente`, `na_turma`, `turma_da_matricula`, `equipe_ve_cand`.
-- **Curso:** `matriculas` (CIS grava; coordenador só desliga/reativa), `frequencias` (CIS e coordenador gravam; docentes leem) e `notas` (CIS e coordenador da turma lançam as notas de qualquer componente, inclusive a recuperação; docente só a prática da sua disciplina, e os da 07 também a prova final). O aluno só lê o que é dele e envia justificativa de falta pela RPC `justificar_falta`, com o arquivo em `documentos/<user_id>/justificativas/...`. A equipe pode entrar "como aluno" pelo botão no cabeçalho, que muda só a visão.
+- **Curso:** `matriculas` (CIS grava; coordenador só desliga/reativa), `frequencias` (CIS e coordenador gravam; docentes leem) e `notas` (CIS e coordenador da turma lançam as notas de qualquer componente, inclusive a recuperação; docente só a prática da sua disciplina, e os da 07 também a prova final). O aluno só lê o que é dele e envia justificativa de falta pela RPC `justificar_falta`, com o arquivo em `documentos/<user_id>/justificativas/...`.
+- **Conduta e recursos do curso:** `condutas` (PPC 16: CIS e coordenador da turma registram; `pontos` é coluna gerada pela natureza: leve 10, média 25, grave 50, gravíssima 0 e desligamento; o aluno dá ciência pela RPC `dar_ciencia`). `recursos` (PPC 13: o aluno abre pela RPC `abrir_recurso`, contra nota ou conduta, em até 12 h do lançamento/registro, conferido no servidor; anexo em `documentos/<user_id>/recursos/...`; CIS e coordenador decidem pela RPC `decidir_recurso`, que aplica a nova nota, anula a conduta ou muda a natureza). Docente não vê conduta nem recursos.
+- **Recursos do processo seletivo:** `recursos_selecao` (R01, seção 5): a CIS registra decisão, justificativa e referência (e-mail ou SEI), guardando o resultado anterior; deferido na pré-qualificação muda `candidatos.pre_status`; deferido no resultado final sobrepõe o cálculo (em `meu_resultado` e em `finalRes`). O candidato vê na etapa Resultado que o resultado foi revisto. A equipe pode entrar "como aluno" pelo botão no cabeçalho, que muda só a visão.
 - **Auditoria:** a tabela `eventos`, alimentada por triggers e RPCs.
 
 ## Fluxo da página
@@ -67,8 +69,10 @@
   Curso – Frequência: por turno com aula no QTS: Presente (status `P`), Falta parcial (status `F` com `frequencias.horas` = início das horas-aula perdidas, tiradas do QTS) e Falta no turno (`F` com `horas` nulo); mais falta justificada (vale para todas as horas perdidas no turno), documento do aluno, observação e "marcar todos presentes". As horas contam uma a uma por disciplina (`aulasTurno`/`aulasPerdidas` em `js/curso.js`); situação por aluno com `resumoFreq` (PPC 15). Enquanto a turma não termina, quem passa do limite aparece "Em risco", porque a falta ainda pode ser justificada; depois do fim, "Reprovado".
   Curso – Notas: matriz aluno × componente (`COMP` em `js/curso.js`: práticas 01, 02, 03, 04, 06, prática instrucional 07, prova final, recuperação), situação por `situacaoNotas` (PPC 12.2), desligamento com os motivos do PPC 16.3 e exportação CSV.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
-- **Coordenador e docente:** abas Frequência, Notas e QTS (só leitura) das turmas em que foram designados.
-- **Aluno (matriculado):** sexta etapa "Curso", com QTS, frequência (envio de justificativa) e notas.
+- **Coordenador e docente:** abas Frequência, Notas e QTS (só leitura) das turmas em que foram designados; o coordenador tem também Conduta e Recursos.
+  Curso – Conduta: novo registro (aluno, data e hora, natureza com os exemplos do PPC 16.1, descrição), situação por aluno com os pontos e o botão "Desligar (PPC 16.3)" quando chega a 100 pontos ou há gravíssima, e a lista de registros com ciência e prazo de recurso. Excluir só antes da ciência e sem recurso.
+  Curso – Recursos: pendentes primeiro, com texto e anexo do aluno; decisão (deferido, deferido em parte, indeferido), fundamentação e novo valor.
+- **Aluno (matriculado):** sexta etapa "Curso", com QTS (nome da disciplina em cada célula), frequência (envio de justificativa), notas, conduta (dar ciência) e recursos (abrir dentro das 12 h e acompanhar a decisão).
 - **Teste:**
   - **A. Registro de chamado:** tela no padrão do Sinesp CAD. Narrativa de 30 pontos, natureza de 6 e perguntas de 4. Depois do áudio, o candidato tem 60 s para concluir.
   - **B. Mapa:** 4 chamados, 7,5 pontos cada (marcador, região de atuação e unidade mais próxima). A unidade mais próxima é de propósito de outra região; o enunciado avisa que essa pergunta não depende da região.
@@ -78,7 +82,7 @@
 
 ## Como testar
 - **Banco:** Postgres 16 local com stubs de `auth` (`auth.uid()` lendo `request.jwt.claim.sub`) e de `storage`. Rodar o schema e simular os papéis com `set role authenticated`.
-- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela. O falso mais completo (`teste-ui/fake8.js`, fora do repositório) troca de perfil por `globalThis.__ROLE` (cis, coord, doc, aluno).
+- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela. O falso mais completo (`teste-ui/fake10.js`, fora do repositório) troca de perfil por `globalThis.__ROLE` (cis, coord, doc, aluno).
 - **Antes de publicar:** rodar `node --check` numa cópia do `app.js` com extensão `.mjs` (`cp js/app.js /tmp/app.mjs && node --check /tmp/app.mjs`). Direto no `.js`, o Node não acusa, por exemplo, constante declarada duas vezes.
 
 ## Pendências
@@ -87,7 +91,6 @@
 - **Avisos automáticos:** e-mails de agendamento, de horário liberado e de resultado ainda não existem.
 - **Próxima fase, gestão do curso:**
   - envio pelo aluno das evidências das práticas (prints) e do vídeo da prática instrucional;
-  - registro de conduta (PPC 16) e recursos;
   - banco de aprovados e egressos;
   - certificados;
   - relatórios por turma e por instituição.

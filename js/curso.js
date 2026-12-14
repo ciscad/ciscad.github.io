@@ -147,3 +147,18 @@ export function situacaoNotas(notas, { desligada = false, freqReprovado = false 
   if (rec == null) return { k: 'rec', t: 'Em recuperação', total, final: null, abaixo };
   return rec >= 70 ? { k: 'aprov', t: 'Aprovado na recuperação', total, final: 70, abaixo, rec } : { k: 'reprov', t: 'Reprovado', total, final: null, abaixo, rec };
 }
+
+// conduta (PPC 16.1 e 16.3)
+export const NATUREZAS = [
+  { k: 'leve', t: 'Leve', p: 10, ex: 'Atraso de até 15 minutos; câmera fechada sem justificativa; realização de atividade alheia ao curso durante o encontro' },
+  { k: 'media', t: 'Média', p: 25, ex: 'Ausentar-se do encontro sem comunicar a equipe de instrução; descumprir orientação da coordenação ou da equipe de instrução' },
+  { k: 'grave', t: 'Grave', p: 50, ex: 'Desrespeito à coordenação, à equipe de instrução ou a colega' },
+  { k: 'gravissima', t: 'Gravíssima', p: null, ex: 'Manifestação racista, misógina, homofóbica ou discriminatória de qualquer natureza; assédio; agressão; fraude ou uso de meio ilícito em atividade avaliativa' }];
+export const natNome = k => (NATUREZAS.find(n => n.k === k) || {}).t || k;
+// resumo da conduta de um aluno: pontos dos registros não anulados; 100 pontos ou gravíssima levam ao desligamento
+export function resumoConduta(regs) {
+  const val = (regs || []).filter(r => !r.anulada);
+  const pontos = val.reduce((a, r) => a + (NATUREZAS.find(n => n.k === r.natureza)?.p || 0), 0);
+  const gravissima = val.some(r => r.natureza === 'gravissima');
+  return { pontos, gravissima, desligar: gravissima || pontos >= 100, registros: val.length };
+}
