@@ -159,6 +159,24 @@ create table if not exists public.gabarito (
   valor  jsonb not null
 );
 
+-- Gabarito próprio de uma turma (sobrepõe o padrão, chave por chave).
+-- A turma sem linha aqui usa o gabarito padrão (tabela "gabarito").
+create table if not exists public.gabarito_turma (
+  turma_id  uuid not null references public.turmas(id) on delete cascade,
+  chave     text not null,
+  valor     jsonb not null,
+  primary key (turma_id, chave)
+);
+-- Áudio próprio da turma ({caminho, segundos, nome, enviado_em}); vazio = áudio padrão
+alter table public.turmas add column if not exists audio jsonb;
+
+-- gabarito em vigor para a turma: o próprio, se houver; senão, o padrão
+create or replace function public.gab(p_turma uuid, p_chave text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select valor from gabarito_turma where turma_id = p_turma and chave = p_chave),
+                  (select valor from gabarito where chave = p_chave))
+$$;
+
 -- Configurações gerais (duração do teste etc.)
 create table if not exists public.config (
   chave  text primary key,
@@ -214,6 +232,7 @@ alter table public.documentos    enable row level security;
 alter table public.conferencias  enable row level security;
 alter table public.testes        enable row level security;
 alter table public.gabarito      enable row level security;
+alter table public.gabarito_turma enable row level security;
 alter table public.config        enable row level security;
 alter table public.horarios      enable row level security;
 alter table public.entrevistas   enable row level security;
@@ -264,6 +283,7 @@ create policy teste_le on public.testes for select to authenticated
 create policy teste_cis on public.testes for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 
 create policy gab_cis on public.gabarito for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy gabt_cis on public.gabarito_turma for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy cfg_le on public.config for select to anon, authenticated using (true);
 create policy cfg_cis on public.config for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 
@@ -410,8 +430,8 @@ begin
   if c.id is null then raise exception 'Faça a inscrição primeiro.'; end if;
   t := _teste_aberto(c.id);
   if t.a_enviado_em is not null then raise exception 'A parte A já foi enviada.'; end if;
-  select valor->>0 into g_nat from gabarito where chave = 'a_natureza';
-  select array(select (jsonb_array_elements_text(valor))::int) into g_chk from gabarito where chave = 'a_checks';
+  g_nat := gab(c.turma_id, 'a_natureza')->>0;
+  select array(select (jsonb_array_elements_text(gab(c.turma_id, 'a_checks')))::int) into g_chk;
   if p_natureza = g_nat then v := v + 6; end if;
   for i in 1..coalesce(array_length(g_chk,1),0) loop
     if coalesce(p_checks[i],0) = g_chk[i] then v := v + 0.8; end if;
@@ -430,7 +450,7 @@ begin
   if c.id is null then raise exception 'Faça a inscrição primeiro.'; end if;
   t := _teste_aberto(c.id);
   if t.b_enviado_em is not null then raise exception 'A parte B já foi enviada.'; end if;
-  select valor into g from gabarito where chave = 'b';
+  g := gab(c.turma_id, 'b');
   for i in 0..jsonb_array_length(g)-1 loop
     if (p->i->>'p') = (g->i->>'p') then v := v + 2.5; end if;
     if (p->i->>'a') = (g->i->>'a') then v := v + 2.5; end if;
@@ -449,7 +469,7 @@ begin
   if c.id is null then raise exception 'Faça a inscrição primeiro.'; end if;
   t := _teste_aberto(c.id);
   if t.c_enviado_em is not null then raise exception 'A parte C já foi enviada.'; end if;
-  select valor into g from gabarito where chave = 'c';
+  g := gab(c.turma_id, 'c');
   if trim(p->>'q0') = g->>'q0' then v := v + 10; end if;
   if lower(trim(p->>'q1')) = lower(g->>'q1') then v := v + 10; end if;
   if trim(p->>'q2') = g->>'q2' then v := v + 10; end if;
@@ -564,7 +584,9 @@ select c.turma_id, c.id, c.nome, c.cpf, c.email, c.telefone, c.instituicao, c.un
        array_to_string(c.papeis, '; ') as papeis, c.chefia, c.disponibilidade,
        t.a_auto, t.a_elementos, t.a_desconto,
        case when t.a_elementos is null
-              or array_length(t.a_elementos,1) is distinct from (select jsonb_array_length(valor) from gabarito where chave = 'a_elementos')
+              or array_length(t.a_elementos,1) is distinct from jsonb_array_length(coalesce(
+                   (select valor from gabarito_turma gt where gt.turma_id = c.turma_id and gt.chave = 'a_elementos'),
+                   (select valor from gabarito where chave = 'a_elementos')))
             then null  -- sem correção, ou corrigida com um gabarito de outro tamanho
             else greatest(0, round((select count(*) from unnest(t.a_elementos) x where x = 1) * 30.0 / greatest(array_length(t.a_elementos,1),1), 1) + coalesce(t.a_auto,0) - t.a_desconto) end as parte_a,
        t.b_pontos as parte_b, t.c_pontos as parte_c,
@@ -646,10 +668,10 @@ begin
   select * into c from meu_candidato(p_turma);
   if c.id is null then return null; end if;
   select * into t from testes where candidato_id = c.id;
-  select valor into gb from gabarito where chave = 'b';
-  select valor into gc from gabarito where chave = 'c';
-  select valor->>0 into gn from gabarito where chave = 'a_natureza';
-  select valor into gk from gabarito where chave = 'a_checks';
+  gb := gab(c.turma_id, 'b');
+  gc := gab(c.turma_id, 'c');
+  gn := gab(c.turma_id, 'a_natureza')->>0;
+  gk := gab(c.turma_id, 'a_checks');
   if t.a_enviado_em is not null then
     arr := '[]'::jsonb;
     for i in 0..jsonb_array_length(gk)-1 loop arr := arr || to_jsonb(coalesce(t.a_checks[i+1],0) = (gk->>i)::int); end loop;

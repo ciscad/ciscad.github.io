@@ -203,3 +203,5 @@ ul.enc i{width:18px}
 .turmasel .steps{margin:14px 0 0}
 .turmasel .steps.geral{margin:0 0 12px}
 @media(max-width:600px){.areas button{font-size:16px;padding:10px 12px}}
+
+ol.bq{margin:0 0 12px;padding-left:22px;display:grid;gap:4px}

@@ -47,17 +47,17 @@
   1. Lista de turmas abertas.
   2. Login ou criação de conta (e-mail e senha).
   3. Cinco etapas: Inscrição, Documentos (requisitos 14.1 a 14.7 do PPC), Teste, Entrevista (escolhe um horário livre) e Resultado.
-- **CIS/Sinesp:** duas áreas no topo. **Turmas** tem o seletor da turma em trabalho e as etapas 1 a 4, que dependem dela. **Configurações gerais** tem as etapas 5 e 6, que valem para todas as turmas e não mostram seletor de turma (`ABAS_GERAIS` no `app.js`).
+- **CIS/Sinesp:** duas áreas no topo. **Turmas** tem o seletor da turma em trabalho e as etapas 1 a 5, que dependem dela. **Configurações gerais** tem Usuários e equipe, que vale para todas as turmas e não mostra seletor de turma (`ABAS_GERAIS` no `app.js`).
   1. Criar e editar turma: lista de turmas com editar, abrir/fechar e excluir (só sem inscritos), mais as instituições.
-  2. Avaliar pré-qualificação: conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando".
-  3. Marcar agenda: calendário semanal; clicar no bloco para editar.
-  4. Entrevistas e resultado: ficha com 3 dimensões, níveis 0/1/2, apto se não houver 0 e a soma for de pelo menos 4. Publicar e exportar CSV.
-  5. Teste: áudio e gabarito da parte A, com até 12 elementos que dividem 30 pontos.
-  6. Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
+  2. Teste da turma: áudio e gabarito da parte A **por turma**, com até 12 elementos que dividem 30 pontos. O áudio da turma fica em `turmas.audio`; o gabarito próprio, na tabela `gabarito_turma`, que sobrepõe o padrão (tabela `gabarito`) chave por chave. A função interna `gab(p_turma, p_chave)` devolve o gabarito em vigor e é usada pelas funções de correção. Turma sem áudio ou gabarito próprio usa o padrão. B e C são iguais em todas as turmas.
+  3. Avaliar pré-qualificação: conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando".
+  4. Marcar agenda: calendário semanal; clicar no bloco para editar.
+  5. Entrevistas e resultado: ficha com 3 dimensões, níveis 0/1/2, apto se não houver 0 e a soma for de pelo menos 4. Publicar e exportar CSV.
+  Configurações gerais: Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
 - **Teste:**
   - **A. Registro de chamado:** tela no padrão do Sinesp CAD. Narrativa de 30 pontos, natureza de 6 e perguntas de 4. Depois do áudio, o candidato tem 60 s para concluir.
-  - **B. Mapa:** 4 chamados, 7,5 pontos cada.
+  - **B. Mapa:** 4 chamados, 7,5 pontos cada (marcador, região de atuação e unidade mais próxima). A unidade mais próxima é de propósito de outra região; o enunciado avisa que essa pergunta não depende da região.
   - **C. Planilha no formato Discover:** 3 perguntas, 10 pontos cada. A planilha é gerada por semente fixa. Gabarito: 11 / Bela Vista / 19.
 - **Fim do tempo:** ao fim dos 15 minutos, a tela do teste do candidato trava (inclusive a parte A e o áudio) e é trocada pelo aviso de tentativa encerrada, com o que foi e o que não foi enviado; nova tentativa só mediante recurso formal à Senasp (a CIS libera pela segunda chance).
 - **Mínimo:** 60 pontos.
