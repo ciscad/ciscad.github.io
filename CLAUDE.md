@@ -25,7 +25,7 @@
   - `js/config.js`: URL do Supabase e chave **publishable/anon**, que é pública. **Nunca** usar a chave service_role.
 - **Banco:** `supabase/schema.sql`. Roda inteiro no SQL Editor e pode ser rodado de novo sem perder dados: usa `if not exists`, `create or replace` e `drop policy`/`drop function if exists` antes de recriar.
   - Ao mudar a assinatura de uma função, inclua o `drop function` da assinatura antiga.
-  - Para aplicar o schema pelo navegador: abrir o SQL Editor, colocar o texto no Monaco com `window.monaco.editor.getModels()...setValue(...)`, buscando o arquivo do raw.githubusercontent pelo **SHA do commit** (a URL do `main` fica em cache), e clicar em Run. Aparece o aviso "destructive operation"; é só confirmar com "Run query".
+  - Para aplicar o schema pelo navegador: abrir o SQL Editor, colocar o texto no Monaco com `window.monaco.editor.getModels()...setValue(...)`, buscando o arquivo do raw.githubusercontent pelo **SHA do commit** (a URL do `main` fica em cache), e clicar em Run. Aparece o aviso "destructive operation"; é só confirmar com "Run query". Se der `deadlock detected` (acontece quando a página está consultando o banco ao mesmo tempo), nada foi aplicado: rode de novo.
 - **Arquivos de apoio:**
   - `assets/chamado.mp3`: áudio padrão da parte A, 41 s, gerado no ElevenLabs. É público; a CIS pode enviar outro pelo painel, e esse fica no bucket privado `audios`.
   - `assets/Modelo_Oficio_Indicacao_CISCAD_v3.docx`.
