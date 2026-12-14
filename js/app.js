@@ -187,7 +187,7 @@ async function reload() {
 /* ======================= cabeçalho e login ======================= */
 function head() {
   const t = G.turma;
-  $('#turmaLine').innerHTML = t ? `${esc(t.nome)}${t.local ? ' · ' + esc(t.local) : ''} · ${esc(t.forma)} · ${fmt(t.inicio)} a ${fmt(t.fim)} · ${t.vagas} vagas · inscrições até ${fmt(t.inscricoes_ate)} ${staff() ? '' : '<button type="button" class="linkbtn" id="trocar"><i class="fas fa-list"></i> Ver turmas abertas</button>'}` : 'Turmas abertas do CISCAD';
+  $('#turmaLine').innerHTML = staff() && ABAS_GERAIS.includes(G.aba) && isCis() ? 'Área da CIS/Sinesp · Configurações gerais, para todas as turmas' : t ? `${esc(t.nome)}${t.local ? ' · ' + esc(t.local) : ''} · ${esc(t.forma)} · ${fmt(t.inicio)} a ${fmt(t.fim)} · ${t.vagas} vagas · inscrições até ${fmt(t.inscricoes_ate)} ${staff() ? '' : '<button type="button" class="linkbtn" id="trocar"><i class="fas fa-list"></i> Ver turmas abertas</button>'}` : 'Turmas abertas do CISCAD';
   const tr = $('#trocar'); if (tr) tr.onclick = () => { escolher(null) };
   $('#who').hidden = !G.user;
   if (G.user) $('#whoTxt').innerHTML = `${esc(G.user.email)}${staff() ? (G.perfil === 'cis' ? ' · CIS/Sinesp' : ' · Avaliador') : G.perfil ? ' · como aluno' : ''}${G.perfil ? ` <button type="button" class="btn ghost" id="modo"><i class="fas ${staff() ? 'fa-user-graduate' : 'fa-user-shield'}"></i> ${staff() ? 'Entrar como aluno' : (G.perfil === 'cis' ? 'Voltar à área da CIS/Sinesp' : 'Voltar à área do avaliador')}</button>` : ''}`;
@@ -523,6 +523,7 @@ function validCPF(v) {
 const isCis = () => G.perfil === 'cis';
 const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'], ['teste', 'Teste: áudio e gabarito', 'fa-headphones'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
+const ABAS_GERAIS = ['teste', 'usuarios'];   // valem para todas as turmas
 function abaInfo(k) {
   const L = G.cands;
   return { turma: `${G.inst.length} instituições`, pre: `${L.filter(c => !c.pre).length} a avaliar · ${L.length} inscritos`, agenda: `${G.horarios.filter(h => !h.candidato_id).length} livres · ${G.horarios.length} horários`,
@@ -533,8 +534,19 @@ function equipeView() {
   const abas = isCis() ? ABAS_CIS : ABAS_AVAL;
   if (!abas.some(a => a[0] === G.aba)) G.aba = abas[0][0];
   const t = G.turma;
-  let html = `<section class="card"><div class="row" style="margin:0;align-items:end"><label style="flex:1 1 320px">Turma em trabalho<select id="selTurma">${G.turmas.map(x => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${esc(x.nome)}${x.local ? ' · ' + esc(x.local) : ''} · ${fmt(x.inicio)}${x.ativa ? '' : ' (fechada)'}</option>`).join('')}</select></label>${isCis() ? '<button type="button" class="btn ghost" id="novaT"><i class="fas fa-plus"></i> Nova turma</button>' : ''}<button class="btn ghost" id="atu" type="button"><i class="fas fa-rotate"></i> Atualizar</button></div></section>
-${abas.length > 1 ? `<nav class="steps abas" aria-label="Etapas da CIS/Sinesp" style="grid-template-columns:repeat(${abas.length},minmax(0,1fr))">${abas.map(([k, l, ic], i) => `<button data-aba="${k}" class="todo" aria-current="${G.aba === k}"><b><i class="fas ${ic}"></i> ${i + 1}. ${l}</b><span>${esc(abaInfo(k))}</span></button>`).join('')}</nav>` : ''}`;
+  const geral = ABAS_GERAIS.includes(G.aba);
+  const abasTurma = abas.filter(a => !ABAS_GERAIS.includes(a[0])), abasGerais = abas.filter(a => ABAS_GERAIS.includes(a[0]));
+  const ultimaTurma = G.abaTurma && abasTurma.some(a => a[0] === G.abaTurma) ? G.abaTurma : abasTurma[0][0];
+  const ultimaGeral = G.abaGeral && abasGerais.some(a => a[0] === G.abaGeral) ? G.abaGeral : abasGerais[0]?.[0];
+  // área da CIS: "Turmas" (tudo que depende da turma escolhida) e "Configurações gerais" (vale para todas as turmas)
+  let html = abasGerais.length ? `<nav class="areas" aria-label="Área da CIS/Sinesp">
+<button type="button" data-area="${ultimaTurma}" aria-current="${!geral}"><i class="fas fa-people-roof"></i> Turmas<small>${esc(t ? t.nome : '')}</small></button>
+<button type="button" data-area="${ultimaGeral}" aria-current="${geral}"><i class="fas fa-gears"></i> Configurações gerais<small>valem para todas as turmas</small></button></nav>` : '';
+  if (!geral) html += `<section class="card turmasel"><div class="row" style="margin:0;align-items:end"><label style="flex:1 1 320px">Turma em trabalho<select id="selTurma">${G.turmas.map(x => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${esc(x.nome)}${x.local ? ' · ' + esc(x.local) : ''} · ${fmt(x.inicio)}${x.ativa ? '' : ' (fechada)'}</option>`).join('')}</select></label>${isCis() ? '<button type="button" class="btn ghost" id="novaT"><i class="fas fa-plus"></i> Nova turma</button>' : ''}<button class="btn ghost" id="atu" type="button"><i class="fas fa-rotate"></i> Atualizar</button></div>
+${abasTurma.length > 1 ? `<nav class="steps abas" aria-label="Etapas da turma" style="grid-template-columns:repeat(${abasTurma.length},minmax(0,1fr))">${abasTurma.map(([k, l, ic], i) => `<button data-aba="${k}" class="todo" aria-current="${G.aba === k}"><b><i class="fas ${ic}"></i> ${i + 1}. ${l}</b><span>${esc(abaInfo(k))}</span></button>`).join('')}</nav>` : ''}</section>`;
+  else html += `<section class="card turmasel"><p class="lead" style="margin:0 0 12px">Configurações que valem para <b>todas as turmas</b>, sem relação com a turma em trabalho.</p>
+<nav class="steps abas geral" aria-label="Configurações gerais" style="grid-template-columns:repeat(${abasGerais.length},minmax(0,1fr))">${abasGerais.map(([k, l, ic]) => `<button data-aba="${k}" class="todo" aria-current="${G.aba === k}"><b><i class="fas ${ic}"></i> ${l}</b><span>${esc(abaInfo(k))}</span></button>`).join('')}</nav>
+<div class="row" style="margin:0"><button class="btn ghost" id="atu" type="button"><i class="fas fa-rotate"></i> Atualizar</button></div></section>`;
   const sel = G.cands.find(c => c.id === G.sel);
   if (G.aba === 'turma') html += turmasListCard() + `<div id="novaBox2" ${G.novaAberta ? '' : 'hidden'}>${novaTurmaCard()}</div>` + turmaCard() + instCard();
   else if (G.aba === 'pre') html += tabela(G.cands, 'pre', 'Inscritos e pré-qualificação', 'Clique num candidato para conferir os documentos, corrigir a parte A e registrar a pré-qualificação.') + (sel ? detail(sel, 'pre') : '');
@@ -543,7 +555,8 @@ ${abas.length > 1 ? `<nav class="steps abas" aria-label="Etapas da CIS/Sinesp" s
   else if (G.aba === 'teste') html += testeCard();
   else if (G.aba === 'usuarios') html += usuariosCard();
   $('#app').innerHTML = html;
-  $$('[data-aba]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba; render(); window.scrollTo(0, 0) });
+  if (geral) G.abaGeral = G.aba; else G.abaTurma = G.aba;
+  $$('[data-aba], [data-area]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba || b.dataset.area; render(); window.scrollTo(0, 0) });
   bindEquipe(G.aba === 'entrev' ? G.cands.filter(c => c.pre === 'apto').find(c => c.id === G.sel) : sel);
 }
 function tabela(list, modo, titulo, dica, pub) {
@@ -627,7 +640,7 @@ function turmaCard() {
 <div class="full row"><button class="btn">Salvar turma</button></div></form></section>`
 }
 function testeCard() {
-  return `<section class="card"><h2>Teste: áudio e gabarito da parte A</h2><p class="lead">Valem para todas as turmas.</p><p class="note">${G.audio ? `Em uso: <b>${esc(G.audio.nome)}</b>, ${mmss(audSeg())}, enviado em ${esc(fmtDT(G.audio.enviado_em))}.` : `Em uso: áudio padrão do curso (chamado de incêndio em veículo, ${mmss(AUDIO_SEGUNDOS)}). Ele fica junto da página, em endereço público; para deixá-lo em área privada, envie o mesmo MP3 por aqui.`} Áudio enviado por aqui fica em área privada: o candidato só consegue ouvir depois de iniciar o teste e antes de enviar a parte A. Ao trocar o áudio, atualize o gabarito abaixo para o novo chamado.</p>
+  return `<section class="card"><h2>Teste: áudio e gabarito da parte A</h2><p class="lead">O mesmo teste é aplicado em todas as turmas.</p><p class="note">${G.audio ? `Em uso: <b>${esc(G.audio.nome)}</b>, ${mmss(audSeg())}, enviado em ${esc(fmtDT(G.audio.enviado_em))}.` : `Em uso: áudio padrão do curso (chamado de incêndio em veículo, ${mmss(AUDIO_SEGUNDOS)}). Ele fica junto da página, em endereço público; para deixá-lo em área privada, envie o mesmo MP3 por aqui.`} Áudio enviado por aqui fica em área privada: o candidato só consegue ouvir depois de iniciar o teste e antes de enviar a parte A. Ao trocar o áudio, atualize o gabarito abaixo para o novo chamado.</p>
 <div class="row"><button type="button" class="btn ghost" id="ouvir"><i class="fas fa-play"></i> Ouvir o áudio em uso</button>${G.audio ? '<button type="button" class="btn ghost" id="audPadrao"><i class="fas fa-rotate-left"></i> Voltar ao áudio padrão</button>' : ''}</div>
 <label style="max-width:460px;margin-top:10px">Enviar novo áudio (MP3, até 15 MB)<input type="file" id="audioFile" accept="audio/mpeg,.mp3"></label>
 <form id="fGab" style="margin-top:12px"><div class="grid"><label>Natureza correta<select id="gNat">${NATS.map(n => `<option ${((G.gab.a_natureza || [])[0]) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
