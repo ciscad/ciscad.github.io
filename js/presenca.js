@@ -4,17 +4,15 @@
 //
 // dados = {
 //   curso: 'Curso de Implantação e Sustentação do Sinesp CAD (CISCAD) – Turma 01/2027',
-//   dias: ['2027-01-18', ...],          // datas ISO dos dias de aula
-//   turnos: ['Manhã', 'Tarde'],
+//   abas: [{ data: '18/01/2027', turno: 'Manhã', d1: { nome, hor, doc }, d2: {...} | null, monitor, coord }],
+//         (montadas por abasPresenca, em curso.js, a partir do QTS e dos instrutores)
 //   alunos: [{ nome, cargo, orgao, uf, email }],
 // }
 export async function listaPresenca(ExcelJS, dados) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'CIS/Sinesp – CISCAD';
   wb.created = new Date();
-  const fmtD = iso => { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}` };
-  const abas = [];
-  for (const d of dados.dias) for (const t of dados.turnos) abas.push({ nome: `${fmtD(d).slice(0, 5).replace('/', '-')} ${t}`, data: fmtD(d), turno: t });
+  const abas = dados.abas.map(a => ({ ...a, nome: `${a.data.slice(0, 5).replace('/', '-')} ${a.turno}` }));
   abas.push({ nome: 'Em branco', data: '', turno: '' });
   for (const a of abas) folha(wb, a, dados);
   return wb.xlsx.writeBuffer();
@@ -52,12 +50,12 @@ function folha(wb, aba, dados) {
   const bloco = [
     ['Data:', aba.data, 'Turno:', aba.turno, true],
     ['Curso:', dados.curso, null],
-    ['Disciplina 1:', '', 'Horário:', ''],
-    ['Docente:', '', 'Assinatura:', ''],
-    ['Monitor:', '', 'Assinatura:', ''],
-    ['Disciplina 2:', '', 'Horário:', ''],
-    ['Docente:', '', 'Assinatura:', ''],
-    ['Coordenador:', '', 'Assinatura:', '']];
+    ['Disciplina 1:', aba.d1?.nome || '', 'Horário:', aba.d1?.hor || ''],
+    ['Docente:', aba.d1?.doc || '', 'Assinatura:', ''],
+    ['Monitor:', aba.monitor || '', 'Assinatura:', ''],
+    ['Disciplina 2:', aba.d2?.nome || '', 'Horário:', aba.d2?.hor || ''],
+    ['Docente:', aba.d2?.doc || '', 'Assinatura:', ''],
+    ['Coordenador:', aba.coord || '', 'Assinatura:', '']];
   const est = c => { c.fill = CINZA; c.border = BORDA; c.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 } };
   const rico = (l, v) => v ? { richText: [{ text: l + ' ', font: { name: 'Calibri', size: 10, bold: true } }, { text: v, font: { name: 'Calibri', size: 10, bold: true } }] } : { richText: [{ text: l, font: { name: 'Calibri', size: 10, bold: true } }] };
   bloco.forEach(([l1, v1, l2, v2, juntaDireita], i) => {

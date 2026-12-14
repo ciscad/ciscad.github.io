@@ -177,6 +177,17 @@ language sql stable security definer set search_path = public as $$
                   (select valor from gabarito where chave = p_chave))
 $$;
 
+-- Gestão do curso por turma: QTS (quadro de trabalho semanal) e instrutores.
+--   qts      = {horarios: [{i:'08:00', f:'09:00', p:'Intervalo'?}], dias: [[{d:'01', a:'Aula'} | null, ...], ...]}
+--   docentes = {coordenador: '', disc: {'01': {d1:'', d2:'', mon:''}, ...}}
+-- Turma sem linha aqui usa o QTS sugerido do PPC (definido na página).
+create table if not exists public.turma_curso (
+  turma_id       uuid primary key references public.turmas(id) on delete cascade,
+  qts            jsonb,
+  docentes       jsonb,
+  atualizado_em  timestamptz not null default now()
+);
+
 -- Configurações gerais (duração do teste etc.)
 create table if not exists public.config (
   chave  text primary key,
@@ -233,6 +244,7 @@ alter table public.conferencias  enable row level security;
 alter table public.testes        enable row level security;
 alter table public.gabarito      enable row level security;
 alter table public.gabarito_turma enable row level security;
+alter table public.turma_curso   enable row level security;
 alter table public.config        enable row level security;
 alter table public.horarios      enable row level security;
 alter table public.entrevistas   enable row level security;
@@ -283,6 +295,7 @@ create policy teste_le on public.testes for select to authenticated
 create policy teste_cis on public.testes for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 
 create policy gab_cis on public.gabarito for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy curso_cis on public.turma_curso for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy gabt_cis on public.gabarito_turma for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy cfg_le on public.config for select to anon, authenticated using (true);
 create policy cfg_cis on public.config for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
@@ -559,7 +572,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes'] loop
+  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes','turma_curso'] loop
     execute format('drop trigger if exists auditoria on public.%I', t);
     execute format('create trigger auditoria after insert or update or delete on public.%I for each row execute function public.trg_evento()', t);
   end loop;
