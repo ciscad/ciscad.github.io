@@ -229,7 +229,7 @@ function stepState(i) { const c = G.me; return [c.inscrito, c.inscrito && docsSe
 function cand() {
   const c = G.me;
   if (!c.inscrito) G.step = 0;
-  const strip = `<nav class="steps" aria-label="Etapas">${STEPS.map((s, i) => `<button data-step="${i}" class="${stepState(i) ? 'done' : 'todo'}" aria-current="${G.step === i}" ${!c.inscrito && i ? 'disabled' : ''}><b>${i + 1}. ${s}</b><span>${stepState(i) ? 'Concluído' : 'Pendente'}</span></button>`).join('')}</nav>`;
+  const strip = `<nav class="steps" aria-label="Etapas">${STEPS.map((s, i) => `<button data-step="${i}" class="${stepState(i) ? 'done' : 'todo'}" aria-current="${G.step === i}" ${!c.inscrito && i ? 'disabled' : ''}><b>${i + 1}. ${s}</b><span>${stepState(i) ? 'Concluído' : i === 2 && tentEncerrada(c) ? 'Tempo esgotado' : 'Pendente'}</span></button>`).join('')}</nav>`;
   $('#app').innerHTML = strip + [insc, docs, teste, entrev, resul][G.step](c);
   bindCand();
 }
@@ -301,6 +301,16 @@ ${CARTILHA_URL ? `<a class="btn ghost" href="${CARTILHA_URL}" download><i class=
 const audKey = c => 'ciscad-audio-' + c.id + '-' + (c.teste.t0 || '');
 const mk = ok => ok == null ? '' : ok ? '<span class="mk ok"><i class="fas fa-check"></i> Certo</span>' : '<span class="mk no"><i class="fas fa-xmark"></i> Errado</span>';
 const fimTeste = c => c.teste.a !== null && c.teste.b !== null && c.teste.c !== null;
+// o tempo total acabou sem o envio das três partes: a tentativa está encerrada
+const tentEncerrada = c => !!c.teste.t0 && !fimTeste(c) && Date.now() >= c.teste.t0 + G.minutos * 60e3;
+function testeEncerrado(c) {
+  const t = c.teste, it = (l, ok, extra) => `<li>${ok ? '<i class="fas fa-circle-check" style="color:var(--ok)"></i>' : '<i class="fas fa-circle-xmark" style="color:var(--red)"></i>'} <b>${l}</b>: ${ok ? 'enviada' + (extra || '') : 'não enviada, fica sem pontos'}</li>`;
+  return `<section class="card encerrado"><h2><i class="fas fa-lock"></i> Tempo do teste esgotado</h2>
+<p class="lead">O tempo total de ${G.minutos} minutos terminou em ${esc(fmtDT(new Date(t.t0 + G.minutos * 60e3).toISOString()))}. Esta tentativa está encerrada e não aceita mais respostas.</p>
+<ul class="enc">${it('A. Registro de chamado', t.a !== null, ' (corrigida pela CIS/Sinesp)')}${it('B. Leitura de mapa', t.b !== null, ` (${String(t.b).replace('.', ',')} de 30)`)}${it('C. Planilha', t.c !== null, ` (${String(t.c).replace('.', ',')} de 30)`)}</ul>
+<p class="warnbox"><i class="fas fa-scale-balanced"></i> Uma nova tentativa só poderá ser disponibilizada mediante <b>recurso formal à Senasp</b>, dirigido à CIS/Sinesp, com a justificativa do ocorrido.</p>
+<p class="note">A inscrição e os documentos continuam registrados. O resultado da pré-qualificação sai depois da conferência da CIS/Sinesp.</p></section>`;
+}
 function teste(c) {
   const t = c.teste;
   if (!t.t0) return `<section class="card intro"><h2>Teste prático de habilidades</h2>
@@ -310,6 +320,7 @@ ${c.tent ? `<p class="pill ok" style="white-space:normal">A CIS/Sinesp liberou u
 <li><b>C. Planilha</b> (30 pontos, cerca de 8 minutos): baixar uma planilha em Excel e responder três perguntas usando filtros.</li></ul>
 <p class="note">O relógio começa quando você clicar abaixo e não para se você fechar a página. Ao fim do tempo, as partes não enviadas ficam sem pontos. Faça num computador, com Excel ou outro programa de planilhas instalado.</p>
 ${c.inscrito ? '<div class="row"><button class="btn red" id="iniciar"><i class="fas fa-stopwatch"></i> Iniciar o teste agora</button></div>' : '<p class="pill no">Faça a inscrição primeiro.</p>'}</section>`;
+  if (tentEncerrada(c)) return testeEncerrado(c);
   const audioUsado = t.a === null && sessionStorage.getItem(audKey(c)) === '1';
   return `<section class="card"><h2>Teste prático de habilidades</h2><p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte.</p>
 ${fimTeste(c) ? `<div class="row"><div class="timer">00:00</div><span class="pill ok">Teste enviado. Pontos automáticos: B ${t.b} de 30 · C ${t.c} de 30. A parte A é corrigida pela CIS/Sinesp.</span></div>` : `<div class="row"><div class="timer" id="clock">${G.minutos}:00</div><span class="note">Tempo total do teste, contado desde o início. Cada parte enviada não pode ser enviada de novo.</span></div>`}</section>
@@ -370,7 +381,13 @@ function clock() {
   const left = Math.max(0, G.minutos * 60 - Math.floor((Date.now() - c.teste.t0) / 1000));
   el.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
   el.classList.toggle('hot', left < 180);
-  if (left === 0 && !el.dataset.over) { el.dataset.over = 1; ['#fB', '#fC'].forEach(f => { const F = $(f); if (F) F.querySelectorAll('input,select,button').forEach(x => x.disabled = true) }); const n = el.nextElementSibling; if (n) n.textContent = 'Tempo esgotado. As partes não enviadas ficam sem pontos.' }
+  if (left === 0 && !el.dataset.over) {
+    el.dataset.over = 1;
+    // trava tudo na hora (inclusive a parte A e o áudio) e mostra o aviso de tentativa encerrada
+    $$('#app input, #app select, #app textarea, #app button:not([data-step])').forEach(x => x.disabled = true);
+    stopAll(); toast('Tempo do teste esgotado. A tentativa foi encerrada.', true);
+    setTimeout(() => { if (G.step === 2) { cand(); window.scrollTo(0, 0) } }, 1500);
+  }
 }
 const car = (x, y) => `<g transform="translate(${x - 17} ${y - 12})"><rect width="34" height="24" rx="6" fill="#41753e" stroke="#fff" stroke-width="1.5"/><rect x="13" y="3" width="4" height="3" rx="1" fill="#e63946"/><rect x="17" y="3" width="4" height="3" rx="1" fill="#4ea8de"/><path d="M5 17 v-4 l3 -5 h14 l5 5 h2 v4z" fill="#fff"/><path d="M10 9.5 h5 v3.5 h-7z M17 9.5 h4 l3.5 3.5 h-7.5z" fill="#41753e"/><circle cx="10" cy="17.5" r="2.6" fill="#fff" stroke="#41753e" stroke-width="1.2"/><circle cx="24" cy="17.5" r="2.6" fill="#fff" stroke="#41753e" stroke-width="1.2"/></g>`;
 function drawMap() {
@@ -494,7 +511,7 @@ function bindCand() {
     download('Pesquisa_do_Discover_ficticia.xlsx', X.write(wb, { type: 'array', bookType: 'xlsx', cellDates: true }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   };
   $$('[name=slot]').forEach(r => r.onchange = async () => { try { await run(async () => must(await sb.rpc('agendar_entrevista', { p_horario: r.value })), 'Entrevista agendada.') } catch (e) { } await reload() });
-  if (G.me.teste.t0 && G.step === 2 && !fimTeste(G.me)) { sI(clock, 1000); clock() }
+  if (G.me.teste.t0 && G.step === 2 && !fimTeste(G.me) && !tentEncerrada(G.me)) { sI(clock, 1000); clock() }
 }
 function validCPF(v) {
   const s = String(v).replace(/\D/g, ''); if (s.length !== 11 || /^(\d)\1+$/.test(s)) return false;
@@ -554,8 +571,8 @@ function segundaChance(c) {
   const hist = ts.length ? `<p class="note">Esta é a ${num}ª tentativa do teste. Anteriores: ${ts.map((t, i) => { const x = t.teste || {}; const pts = ['b_pontos', 'c_pontos'].map(k => x[k] == null ? '–' : String(x[k]).replace('.', ',')); return `${i + 1}ª em ${esc(fmtDT(x.iniciado_em || t.em))} (A ${x.a_enviado_em ? 'enviada' : 'não enviada'} · B ${pts[0]} · C ${pts[1]}${t.pre_status ? ' · ' + ({ apto: 'apto', inapto: 'inapto', pendencia: 'pendência' }[t.pre_status]) : ''}), liberada em ${esc(fmtDT(t.em))}${t.motivo ? ': ' + esc(t.motivo) : ''}` }).join('; ')}.</p>` : '';
   if (!podeNovaTent(c)) return hist;
   const porque = c.pre === 'inapto' ? 'Inapto na pré-qualificação.' : 'O tempo do teste esgotou sem o envio de todas as partes.';
-  return `${hist}<div class="warnbox amber" style="margin-top:12px"><p style="margin:0 0 8px"><i class="fas fa-rotate-right"></i> <b>Segunda chance.</b> ${porque} A CIS/Sinesp pode liberar uma nova tentativa: o teste volta ao início (as três partes) e a pré-qualificação volta para "Aguardando". A tentativa atual fica guardada no histórico. Avise o candidato.</p>
-<div class="row" style="margin:0;align-items:end"><label style="flex:1 1 300px">Motivo (registro interno)<input type="text" id="ntMotivo" placeholder="Ex.: queda de energia durante o teste"></label><button type="button" class="btn red" id="ntLib"><i class="fas fa-rotate-right"></i> Liberar ${num + 1}ª tentativa</button></div></div>`;
+  return `${hist}<div class="warnbox amber" style="margin-top:12px"><p style="margin:0 0 8px"><i class="fas fa-rotate-right"></i> <b>Segunda chance.</b> ${porque} A CIS/Sinesp pode liberar uma nova tentativa: o teste volta ao início (as três partes) e a pré-qualificação volta para "Aguardando". A tentativa atual fica guardada no histórico. Avise o candidato. Para o candidato, a página informa que nova tentativa só sai mediante recurso formal à Senasp.</p>
+<div class="row" style="margin:0;align-items:end"><label style="flex:1 1 300px">Motivo (registro interno, ex.: o recurso deferido)<input type="text" id="ntMotivo" placeholder="Ex.: recurso formal deferido, processo SEI nº ..."></label><button type="button" class="btn red" id="ntLib"><i class="fas fa-rotate-right"></i> Liberar ${num + 1}ª tentativa</button></div></div>`;
 }
 function detail(c, modo) {
   const tt = total(c), a = scoreA(c); const sug = c.papeis.includes(NENHUM) || (tt != null && tt < 60) ? 'inapto' : docsOk(c) && tt != null ? 'apto' : 'pendencia';

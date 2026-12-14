@@ -59,6 +59,7 @@
   - **A. Registro de chamado:** tela no padrão do Sinesp CAD. Narrativa de 30 pontos, natureza de 6 e perguntas de 4. Depois do áudio, o candidato tem 60 s para concluir.
   - **B. Mapa:** 4 chamados, 7,5 pontos cada.
   - **C. Planilha no formato Discover:** 3 perguntas, 10 pontos cada. A planilha é gerada por semente fixa. Gabarito: 11 / Bela Vista / 19.
+- **Fim do tempo:** ao fim dos 15 minutos, a tela do teste do candidato trava (inclusive a parte A e o áudio) e é trocada pelo aviso de tentativa encerrada, com o que foi e o que não foi enviado; nova tentativa só mediante recurso formal à Senasp (a CIS libera pela segunda chance).
 - **Mínimo:** 60 pontos.
 
 ## Como testar
