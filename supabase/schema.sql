@@ -1171,12 +1171,13 @@ end $$;
 revoke all on function public.salvar_relatorio(uuid, text, text, jsonb, boolean) from public, anon;
 grant execute on function public.salvar_relatorio(uuid, text, text, jsonb, boolean) to authenticated;
 
--- fotos do mural (documentos/<user_id>/relatorios/...): CIS e coordenador da turma abrem
+-- fotos do mural e PDFs assinados (documentos/<user_id>/relatorios/...): CIS e coordenador da turma abrem; o autor abre os seus pela regra do dono
 drop policy if exists docs_rel_le on storage.objects;
 create policy docs_rel_le on storage.objects for select to authenticated
   using (bucket_id = 'documentos' and name like '%/relatorios/%' and exists (
-    select 1 from public.relatorios r where r.tipo = 'final' and (public.eh_cis() or public.eh_coord(r.turma_id))
-      and exists (select 1 from jsonb_array_elements(coalesce(r.dados->'fotos','[]'::jsonb)) f where f->>'caminho' = name)));
+    select 1 from public.relatorios r where (public.eh_cis() or public.eh_coord(r.turma_id))
+      and (r.dados->'assinado'->>'caminho' = name
+           or exists (select 1 from jsonb_array_elements(coalesce(r.dados->'fotos','[]'::jsonb)) f where f->>'caminho' = name))));
 
 -- ---------------------------------------------------------------------
 -- Avaliação de reação (PPC 12.3): sem identificação. A resposta fica em reacoes, sem usuário e só com a data;

@@ -13,9 +13,11 @@ const linhas = t => String(t || '').replace(/\r/g, '').split('\n').map(x => x.tr
 
 function kit(D) {
   const { Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, ImageRun, VerticalAlign } = D;
-  const run = (text, o = {}) => new TextRun({ text, font: FONTE, size: o.size || 22, bold: o.bold, italics: o.italics, allCaps: o.caps });
+  const run = (text, o = {}) => new TextRun({ text, font: FONTE, size: o.size || 22, bold: o.bold, italics: o.italics, allCaps: o.caps, highlight: o.marca ? 'yellow' : undefined });
+  // o que está [entre colchetes] é para o relator completar: sai destacado em amarelo
+  const runs = (text, o = {}) => String(text ?? '').split(/(\[[^\]]+\])/).filter(x => x !== '').map(x => run(x, { ...o, marca: /^\[.*\]$/.test(x) }));
   const par = (text, o = {}) => new Paragraph({ alignment: o.align || AlignmentType.JUSTIFIED, spacing: { after: o.after ?? 120, before: o.before ?? 0, line: o.line ?? 276 },
-    indent: o.indent ? { firstLine: 709 } : undefined, keepNext: o.keepNext, children: Array.isArray(text) ? text : [run(text, o)] });
+    indent: o.indent ? { firstLine: 709 } : undefined, keepNext: o.keepNext, children: Array.isArray(text) ? text : runs(text, o) });
   const centro = (text, o = {}) => par(text, { ...o, align: AlignmentType.CENTER });
   const vazio = (n = 1) => Array.from({ length: n }, () => new Paragraph({ children: [] }));
   const borda = { style: BorderStyle.SINGLE, size: 4, color: '808080' };
