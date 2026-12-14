@@ -228,8 +228,8 @@ table.instr input{min-height:36px;padding:4px 8px;margin:0}
    IDENTIDADE – inspirada no Sinesp / Ambiente de Treinamento
    Paleta tirada da página do Sinesp: azul-marinho #0C326F, azul-petróleo #16597B,
    laranja #F47920, verde da marca e cinza-azulado #76868E; fonte Titillium Web.
-   Logotipo do Sinesp (assets/sinesp-marca.png, 127x38, do Sinesp Segurança) no topo,
-   a pedido do dono do projeto. Enquanto a página estiver fora do Sinesp, o login avisa
+   Logotipo verde "Treinamento Sinesp" (assets/sinesp-treinamento.png, 415x129, fundo
+   transparente) no topo, a pedido do dono do projeto. Enquanto a página estiver fora do Sinesp, o login avisa
    que a senha não é a do Sinesp Segurança nem a do gov.br.
    ===================================================================== */
 :root,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#14263a;--steel:#e6eef5;--panel:#fff;--line:#c9d5df;--mute:#55666f;
@@ -291,5 +291,5 @@ tr.click:hover td{background:#eef5fb}
 .cad .tc small i{font-size:inherit;color:inherit}
 
 /* logotipo do Sinesp no topo, no tamanho original (a imagem é pequena), com divisor */
-.logosinesp{flex:none;width:127px;height:38px;padding-right:16px;margin-right:2px;border-right:2px solid #d5dee6;box-sizing:content-box}
-@media(max-width:600px){.logosinesp{width:95px;height:auto;padding-right:10px}}
+.logosinesp{flex:none;height:64px;width:auto;padding-right:18px;margin-right:2px;border-right:2px solid #d5dee6;box-sizing:content-box}
+@media(max-width:600px){.logosinesp{height:44px;padding-right:10px}}
