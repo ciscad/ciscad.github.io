@@ -545,7 +545,7 @@ function abaInfo(k) {
   const L = G.cands;
   return { turma: `${G.inst.length} instituições`, pre: `${L.filter(c => !c.pre).length} a avaliar · ${L.length} inscritos`, agenda: `${G.horarios.filter(h => !h.candidato_id).length} livres · ${G.horarios.length} horários`,
     entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: `${G.turma.audio ? 'áudio próprio' : 'áudio padrão'} · ${Object.keys(G.gabTurma || {}).length ? 'gabarito próprio' : 'gabarito padrão'}`, equipe: `${G.equipe.length} pessoas`, selec: `${G.cands.filter(c => finalRes(c) === 'apto').length} aptos · ${G.turma.vagas} vagas`,
-    qts: G.curso?.qts ? 'QTS próprio' : 'QTS sugerido do PPC', instr: `${DISC.filter(d => (G.docentes.disc?.[d.c]?.d1 || '').trim()).length} de ${DISC.length} com docente`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
+    qts: G.curso?.qts ? 'QTS próprio' : 'QTS sugerido do PPC', instr: `${DISC.filter(d => ['d1', 'd2'].slice(0, d.doc).every(f => (G.docentes.disc?.[d.c]?.[f] || '').trim())).length} de ${DISC.length} completos`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
 }
 function equipeView() {
   stopAll();
@@ -943,13 +943,12 @@ function bindQts() {
 function instrCard() {
   const D = G.docentes.disc || {}, carga = cargaQts(G.qts, diasUteis(G.turma.inicio, G.turma.fim).length);
   return `<section class="card"><h2>Instrutores da ${esc(G.turma.nome)}</h2>
-<p class="lead">Docentes e monitores de cada componente e o coordenador do curso. O PPC prevê dois docentes por disciplina. Os nomes entram na lista de presença de cada dia, conforme o QTS.</p>
+<p class="lead">Coordenador do curso e docentes de cada componente, conforme o PPC (itens 8.2 e 11.1): a palestra de abertura é conduzida por um docente do curso, e cada disciplina tem dois docentes, um que conduz a aula e outro que acompanha a execução. O curso não prevê monitor. Os nomes entram na lista de presença de cada dia, conforme o QTS.</p>
 <form id="fInstr"><label style="max-width:520px">Coordenador do curso<input type="text" id="iCoord" value="${esc(G.docentes.coordenador || '')}" placeholder="Posto/cargo e nome"></label>
-<div class="scroll" style="margin-top:12px"><table class="instr"><thead><tr><th>Componente</th><th class="n">Carga</th><th>Docente 1</th><th>Docente 2</th><th>Monitor</th></tr></thead><tbody>
+<div class="scroll" style="margin-top:12px"><table class="instr"><thead><tr><th>Componente</th><th class="n">Carga</th><th>Docente 1</th><th>Docente 2</th></tr></thead><tbody>
 ${DISC.map(d => { const x = D[d.c] || {}; return `<tr><td><b>${esc(discNome(d.c))}</b>${carga[d.c] ? '' : '<br><span class="note">não está no QTS</span>'}</td><td class="n">${carga[d.c]} h</td>
-<td><input type="text" data-i="${d.c}" data-f="d1" value="${esc(x.d1 || '')}" placeholder="${d.c === 'P' ? 'Palestrante' : 'Nome'}" aria-label="Docente 1 de ${esc(d.n)}"></td>
-<td><input type="text" data-i="${d.c}" data-f="d2" value="${esc(x.d2 || '')}" placeholder="Nome" aria-label="Docente 2 de ${esc(d.n)}"></td>
-<td><input type="text" data-i="${d.c}" data-f="mon" value="${esc(x.mon || '')}" placeholder="Nome" aria-label="Monitor de ${esc(d.n)}"></td></tr>` }).join('')}
+<td><input type="text" data-i="${d.c}" data-f="d1" value="${esc(x.d1 || '')}" placeholder="${d.doc === 1 ? 'Palestrante' : 'Nome'}" aria-label="${d.doc === 1 ? 'Palestrante' : 'Docente 1 de ' + esc(d.n)}"></td>
+<td>${d.doc === 1 ? '<span class="note">Um docente só</span>' : `<input type="text" data-i="${d.c}" data-f="d2" value="${esc(x.d2 || '')}" placeholder="Nome" aria-label="Docente 2 de ${esc(d.n)}">`}</td></tr>` }).join('')}
 </tbody></table></div>
 <div class="row"><button class="btn red"><i class="fas fa-floppy-disk"></i> Salvar instrutores</button><span class="note">Use o nome como deve sair na lista de presença (ex.: "Maj BM Fulano de Tal").</span></div></form></section>`;
 }
@@ -971,7 +970,7 @@ function selecCard() {
 ${semFicha ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> ${semFicha} candidato(s) aptos na pré-qualificação ainda estão sem a ficha da entrevista completa. A lista pode mudar.</p>` : ''}
 ${L.length > t.vagas ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> Há mais aptos (${L.length}) que vagas (${t.vagas}). A página não define quem fica com a vaga; decida antes de enviar a lista.</p>` : ''}
 <div class="row"><button type="button" class="btn red" id="lpXlsx" ${L.length ? '' : 'disabled'}><i class="fas fa-file-excel"></i> Lista de presença (.xlsx, modelo Senasp)</button><button type="button" class="btn ghost" id="selCsv" ${L.length ? '' : 'disabled'}><i class="fas fa-file-csv"></i> Exportar lista de selecionados</button></div>
-<p class="note">A lista de presença tem uma aba por dia e turno com aula no QTS (${fmt(t.inicio)} a ${fmt(t.fim)}), mais uma aba em branco. Data, turno, curso e alunos vêm preenchidos, e disciplinas, horários, docentes, monitor e coordenador vêm do <b>QTS</b> e da aba <b>Instrutores</b>${G.curso?.qts ? '' : ' (esta turma ainda usa o QTS sugerido)'}.${DISC.some(d => !(G.docentes.disc?.[d.c]?.d1 || '').trim()) ? ' Há disciplinas sem docente definido: a linha sai em branco.' : ''}</p>
+<p class="note">A lista de presença tem uma aba por dia e turno com aula no QTS (${fmt(t.inicio)} a ${fmt(t.fim)}), mais uma aba em branco. Data, turno, curso e alunos vêm preenchidos, e disciplinas, horários, docentes e coordenador vêm do <b>QTS</b> e da aba <b>Instrutores</b>; a linha "Monitor" do modelo fica em branco, porque o PPC não prevê monitor${G.curso?.qts ? '' : ' (esta turma ainda usa o QTS sugerido)'}.${DISC.some(d => !(G.docentes.disc?.[d.c]?.d1 || '').trim()) ? ' Há disciplinas sem docente definido: a linha sai em branco.' : ''}</p>
 ${L.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>Nome completo</th><th>Cargo / Função</th><th>Órgão</th><th>UF</th><th>E-mail</th><th>Telefone</th><th>Papéis</th><th>Teste</th></tr></thead><tbody>
 ${L.map((c, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(c.nome)}</b></td><td>${esc(c.cargo)}</td><td>${esc(c.inst)}<br><span class="note">${esc(c.unidade)}</span></td><td>${esc(ufDe(c.mun))}</td><td>${esc(c.email)}</td><td>${esc(c.tel)}</td><td>${esc(c.papeis.join(', '))}</td><td class="n">${total(c) ?? '–'}</td></tr>`).join('')}
 </tbody></table></div>` : '<p class="note">Nenhum candidato apto no resultado final ainda.</p>'}</section>`;

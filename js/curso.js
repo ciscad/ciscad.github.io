@@ -1,18 +1,21 @@
 // Gestão do curso: disciplinas, QTS sugerido do PPC e preparação da lista de presença.
 // Sem dependência da página, para poder ser testado no Node.
 
-// Componentes curriculares (carga em horas-aula de 60 min, conforme o QTS sugerido do PPC, anexo v4)
+// Componentes curriculares conforme a malha do PPC v3.11 (item 8.2): carga em horas-aula de 60 min,
+// número de docentes (palestra: 1 docente do curso; disciplinas: 2) e sem monitor (item 11.1).
+// n = nome curto (QTS); nc = nome completo do PPC (lista de presença). A palestra não é disciplina (8.3).
 export const DISC = [
-  { c: 'P', n: 'Palestra de abertura', h: 1 },
-  { c: '01', n: 'Sinesp Segurança', h: 4 },
-  { c: '02', n: 'CAD Configurações', h: 7 },
-  { c: '03', n: 'CAD Equipes', h: 4 },
-  { c: '04', n: 'CAD Ocorrências: Atendimento e Despacho', h: 10 },
-  { c: '05', n: 'Supervisão Operacional e Análise de Dados', h: 4 },
-  { c: '06', n: 'Sinesp+ e Sinesp SOS', h: 6 },
-  { c: '07', n: 'Papel da Equipe Local', h: 4 }];
+  { c: 'P', n: 'Palestra de abertura', nc: 'Palestra de abertura – Ambientação e Ecossistema Sinesp', h: 1, doc: 1 },
+  { c: '01', n: 'Sinesp Segurança', nc: '01 – Sinesp Segurança: Gestão de Acessos e Segurança da Informação', h: 4, doc: 2 },
+  { c: '02', n: 'CAD Configurações', nc: '02 – CAD Configurações', h: 7, doc: 2 },
+  { c: '03', n: 'CAD Equipes', nc: '03 – CAD Equipes', h: 4, doc: 2 },
+  { c: '04', n: 'CAD Ocorrências: Atendimento e Despacho', nc: '04 – CAD Ocorrências: Atendimento e Despacho', h: 10, doc: 2 },
+  { c: '05', n: 'Supervisão Operacional e Análise de Dados', nc: '05 – Supervisão Operacional e Análise de Dados', h: 4, doc: 2 },
+  { c: '06', n: 'Sinesp+ e Sinesp SOS', nc: '06 – Sinesp+ e Sinesp SOS', h: 6, doc: 2 },
+  { c: '07', n: 'Papel da Equipe Local', nc: '07 – O Papel da Equipe Local na Implantação e Sustentação', h: 4, doc: 2 }];
 export const ATIV = ['Aula', 'Prática avaliativa', 'Prática instrucional', 'Prova final', 'Prova de recuperação'];
 export const discNome = c => { const d = DISC.find(x => x.c === c); return d ? (d.c === 'P' ? d.n : `${d.c} ${d.n}`) : c };
+export const discCompleto = c => DISC.find(x => x.c === c)?.nc || discNome(c);
 
 // QTS sugerido (anexo do PPC): 5 dias, hora-aula de 60 min
 export function qtsPadrao() {
@@ -53,12 +56,14 @@ export function abasPresenca(qts, dias, docentes = {}) {
         const d = D[c] || {};
         // blocos seguidos de aula da disciplina (intervalos no meio não quebram o bloco)
         const blocos = []; ss.forEach(x => { const ult = blocos[blocos.length - 1]; if (ult && slots.indexOf(x) === ult.fimIdx + 1) { ult.f = x.h.f; ult.fimIdx++ } else blocos.push({ i: x.h.i, f: x.h.f, fimIdx: slots.indexOf(x) }) });
-        return { nome: discNome(c) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
-          doc: [d.d1, d.d2].map(x => (x || '').trim()).filter(Boolean).join(' / '), mon: (d.mon || '').trim() };
+        const nDoc = DISC.find(x => x.c === c)?.doc ?? 2;   // palestra: 1 docente; disciplinas: 2
+        return { nome: discCompleto(c) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
+          doc: [d.d1, d.d2].slice(0, nDoc).map(x => (x || '').trim()).filter(Boolean).join(' e ') };
       });
       // o modelo tem duas linhas de disciplina; a partir da terceira, junta na segunda
       const d2 = disc.length > 2 ? { nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
-      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, monitor: [...new Set(disc.map(x => x.mon).filter(Boolean))].join(' / '), coord: (docentes.coordenador || '').trim() });
+      // o PPC não prevê monitor: a linha do modelo fica em branco
+      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, monitor: '', coord: (docentes.coordenador || '').trim() });
     }
   });
   return out;

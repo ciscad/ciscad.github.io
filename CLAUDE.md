@@ -9,7 +9,7 @@
   - "região de atuação", e não "área";
   - "recursos" do Sinesp CAD, e não "capacidades".
 - **Papéis da equipe local:** Gestor operacional, Ponto focal institucional, Administrador funcional (GSO), Facilitador local e Suporte local (Nível 2), além da opção "Nenhum destes papéis", que leva a inapto.
-- **Documentos-fonte** (PPC v3.9, PEDs, roteiro R01 do processo seletivo, ofícios SEI) estão no Google Drive, pasta "CISCAD – Documentos do Curso". O R01 descreve as regras do processo seletivo que a página implementa.
+- **Documentos-fonte** (PPC v3.11, com o anexo do QTS sugerido v4, PEDs, roteiro R01 do processo seletivo, ofícios SEI) estão no Google Drive, pasta "CISCAD – Documentos do Curso". O R01 descreve as regras do processo seletivo que a página implementa.
 
 ## Endereços
 - **Página:** https://natanaeloliveirabm-svg.github.io/ciscad-selecao/
@@ -56,8 +56,8 @@
   4. Marcar agenda: calendário semanal; clicar no bloco para editar.
   5. Entrevistas e resultado: ficha com 3 dimensões, níveis 0/1/2, apto se não houver 0 e a soma for de pelo menos 4. Publicar e exportar CSV.
   Curso – QTS: quadro de trabalho semanal da turma, editável (disciplina e atividade por hora-aula, horários e pausas), começando pelo QTS sugerido do PPC (anexo v4, em `js/curso.js`). Mostra a carga de cada componente contra a prevista e exporta .xlsx. Fica em `turma_curso.qts`.
-  Curso – Instrutores: coordenador do curso e, por componente, docente 1, docente 2 e monitor (`turma_curso.docentes`).
-  Curso – Selecionados: aptos no resultado final, em ordem alfabética, com exportação CSV e a **lista de presença** em .xlsx no modelo Senasp/DGI: uma aba por dia e turno com aula no QTS, mais uma em branco, com disciplinas, horários, docentes, monitor e coordenador preenchidos a partir do QTS e dos instrutores. Gerada por `js/presenca.js` com a ExcelJS carregada sob demanda do jsDelivr. O brasão do modelo não está na planilha (falta uma imagem boa).
+  Curso – Instrutores: coordenador do curso e os docentes de cada componente (`turma_curso.docentes`), conforme o PPC (8.2 e 11.1): palestra com um docente do curso (palestrante), disciplinas com dois docentes, **sem monitor**. Componentes, nomes completos e cargas vêm da malha do PPC v3.11 (`DISC` em `js/curso.js`); confira o PPC antes de mudar regras do curso.
+  Curso – Selecionados: aptos no resultado final, em ordem alfabética, com exportação CSV e a **lista de presença** em .xlsx no modelo Senasp/DGI: uma aba por dia e turno com aula no QTS, mais uma em branco, com os componentes (nomes completos do PPC), horários, docentes e coordenador preenchidos a partir do QTS e dos instrutores; a linha Monitor do modelo fica em branco. Gerada por `js/presenca.js` com a ExcelJS carregada sob demanda do jsDelivr. O brasão do modelo não está na planilha (falta uma imagem boa).
   Configurações gerais: Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
 - **Teste:**
