@@ -45,7 +45,8 @@
 - **Gabarito:** fica na tabela `gabarito`, que só a CIS lê. A pontuação automática é calculada no servidor. Vale uma tentativa por parte, e o tempo do teste (`config.minutos_teste` = 15) é conferido no servidor.
 - **Correção vista pelo candidato:** só certo/errado por item, **sem** mostrar a resposta certa, porque o teste é o mesmo para todos.
 - **Documentos:** ficam no bucket privado `documentos`, em `<user_id>/...`. A CIS abre por URL assinada.
-- **Perfis:** a tabela `perfis` define os papéis (`cis`, `avaliador`); quem não tem perfil é candidato. A equipe pode entrar "como aluno" pelo botão no cabeçalho, que muda só a visão.
+- **Perfis:** a tabela `perfis` define os papéis (`cis`, `avaliador`, `coordenador`, `docente`); quem não tem perfil é candidato (e, matriculado, aluno). Coordenador e docente só veem as turmas em que estão ligados, pela conta, na aba Instrutores (`turma_curso.docentes`, vagas no formato `{nome, user_id}`; o formato antigo, só texto, continua aceito). Funções de RLS: `eh_coord`, `disc_docente`, `na_turma`, `turma_da_matricula`, `equipe_ve_cand`.
+- **Curso:** `matriculas` (CIS grava; coordenador só desliga/reativa), `frequencias` (CIS e coordenador gravam; docentes leem) e `notas` (CIS e coordenador gravam todas; docente só a prática da sua disciplina, e os da 07 também a prova final; a recuperação é do coordenador). O aluno só lê o que é dele e envia justificativa de falta pela RPC `justificar_falta`, com o arquivo em `documentos/<user_id>/justificativas/...`. A equipe pode entrar "como aluno" pelo botão no cabeçalho, que muda só a visão.
 - **Auditoria:** a tabela `eventos`, alimentada por triggers e RPCs.
 
 ## Fluxo da página
@@ -53,7 +54,7 @@
   1. Lista de turmas abertas.
   2. Login ou criação de conta (e-mail e senha).
   3. Cinco etapas: Inscrição, Documentos (requisitos 14.1 a 14.7 do PPC), Teste, Entrevista (escolhe um horário livre) e Resultado.
-- **CIS/Sinesp:** três áreas no topo (`AREAS_CIS` no `app.js`). **Seleção** e **Curso** têm o seletor da turma em trabalho; **Configurações gerais** vale para todas as turmas e não mostra seletor. Seleção: etapas 1 a 5 abaixo. Curso: QTS, Instrutores e Selecionados (com a lista de presença). Configurações gerais: Usuários e equipe.
+- **CIS/Sinesp:** três áreas no topo (`AREAS_CIS` no `app.js`). **Seleção** e **Curso** têm o seletor da turma em trabalho; **Configurações gerais** vale para todas as turmas e não mostra seletor. Seleção: etapas 1 a 5 abaixo. Curso: QTS, Instrutores, Selecionados e matrícula (com a lista de presença), Frequência e Notas. Configurações gerais: Usuários e equipe.
   1. Criar e editar turma: tabela de turmas (editar, abrir/fechar, excluir só sem inscritos) e o cartão "Turma em edição", com os dados da turma à esquerda e as instituições à direita: tabela em ordem alfabética com inscritos por instituição, busca, remoção com aviso quando há inscritos, inclusão de várias de uma vez (uma por linha, sem repetir) e cópia das instituições de outra turma.
   2. Teste da turma: áudio e gabarito da parte A **por turma**, com até 12 elementos que dividem 30 pontos. O áudio da turma fica em `turmas.audio`; o gabarito próprio, na tabela `gabarito_turma`, que sobrepõe o padrão (tabela `gabarito`) chave por chave. A função interna `gab(p_turma, p_chave)` devolve o gabarito em vigor e é usada pelas funções de correção. Turma sem áudio ou gabarito próprio usa o padrão. B e C são iguais em todas as turmas.
   3. Avaliar pré-qualificação: perfil do candidato legível (resumo em texto e pontos de atenção montados por regras em `perfilAnalise`, sem IA, mais blocos de papéis, central, habilidades digitais em barras, contato e plano), conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando". O botão "Liberar" também fica na coluna Nova tentativa da tabela de inscritos.
@@ -63,7 +64,11 @@
   Curso – Instrutores: coordenador do curso e os docentes de cada componente (`turma_curso.docentes`), conforme o PPC (8.2 e 11.1): palestra com um docente do curso (palestrante), disciplinas com dois docentes, **sem monitor**. Componentes, nomes completos e cargas vêm da malha do PPC v3.11 (`DISC` em `js/curso.js`); confira o PPC antes de mudar regras do curso.
   Curso – Selecionados: aptos no resultado final, em ordem alfabética, com exportação CSV e a **lista de presença** em .xlsx no modelo Senasp/DGI: uma aba por dia e turno com aula no QTS, mais uma em branco, com os componentes (nomes completos do PPC), horários, docentes e coordenador preenchidos a partir do QTS e dos instrutores; sem a linha Monitor (o PPC não prevê monitor) com a palestra no rótulo "Palestra:" seguido do nome dela e as disciplinas com o número do PPC no rótulo ("Disciplina 01: Sinesp Segurança: ..."). Gerada por `js/presenca.js` com a ExcelJS carregada sob demanda do jsDelivr. O brasão do modelo não está na planilha (falta uma imagem boa).
   Configurações gerais: Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
+  Curso – Frequência: por turno com aula no QTS (Presente/Falta, falta justificada, documento do aluno, observação, "marcar todos presentes"); situação por aluno com `resumoFreq` (PPC 15). Enquanto a turma não termina, quem passa do limite aparece "Em risco", porque a falta ainda pode ser justificada; depois do fim, "Reprovado".
+  Curso – Notas: matriz aluno × componente (`COMP` em `js/curso.js`: práticas 01, 02, 03, 04, 06, prática instrucional 07, prova final, recuperação), situação por `situacaoNotas` (PPC 12.2), desligamento com os motivos do PPC 16.3 e exportação CSV.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
+- **Coordenador e docente:** abas Frequência, Notas e QTS (só leitura) das turmas em que foram designados.
+- **Aluno (matriculado):** sexta etapa "Curso", com QTS, frequência (envio de justificativa) e notas.
 - **Teste:**
   - **A. Registro de chamado:** tela no padrão do Sinesp CAD. Narrativa de 30 pontos, natureza de 6 e perguntas de 4. Depois do áudio, o candidato tem 60 s para concluir.
   - **B. Mapa:** 4 chamados, 7,5 pontos cada (marcador, região de atuação e unidade mais próxima). A unidade mais próxima é de propósito de outra região; o enunciado avisa que essa pergunta não depende da região.
@@ -73,7 +78,7 @@
 
 ## Como testar
 - **Banco:** Postgres 16 local com stubs de `auth` (`auth.uid()` lendo `request.jwt.claim.sub`) e de `storage`. Rodar o schema e simular os papéis com `set role authenticated`.
-- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela.
+- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela. O falso mais completo (`teste-ui/fake8.js`, fora do repositório) troca de perfil por `globalThis.__ROLE` (cis, coord, doc, aluno).
 - **Antes de publicar:** rodar `node --check` numa cópia do `app.js` com extensão `.mjs` (`cp js/app.js /tmp/app.mjs && node --check /tmp/app.mjs`). Direto no `.js`, o Node não acusa, por exemplo, constante declarada duas vezes.
 
 ## Pendências
@@ -81,9 +86,9 @@
 - **E-mail:** configurar SMTP próprio no Supabase. O envio padrão tem limite baixo por hora.
 - **Avisos automáticos:** e-mails de agendamento, de horário liberado e de resultado ainda não existem.
 - **Próxima fase, gestão do curso:**
-  - aprovar e matricular alunos;
+  - envio pelo aluno das evidências das práticas (prints) e do vídeo da prática instrucional;
+  - registro de conduta (PPC 16) e recursos;
   - banco de aprovados e egressos;
-  - frequência e notas das disciplinas;
   - certificados;
   - relatórios por turma e por instituição.
 - **Futuro:** login gov.br e migração para infraestrutura oficial do MJSP.

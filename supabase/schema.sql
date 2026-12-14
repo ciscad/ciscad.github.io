@@ -24,9 +24,13 @@ create table if not exists public.perfis (
   user_id    uuid primary key references auth.users(id) on delete cascade,
   email      text not null,
   nome       text,
-  papel      text not null check (papel in ('cis','avaliador')),
+  papel      text not null check (papel in ('cis','avaliador','coordenador','docente')),
   criado_em  timestamptz not null default now()
 );
+
+-- novos perfis do curso (coordenador e docente): atualiza a regra em bancos já criados
+alter table public.perfis drop constraint if exists perfis_papel_check;
+alter table public.perfis add constraint perfis_papel_check check (papel in ('cis','avaliador','coordenador','docente'));
 
 create or replace function public.eh_cis() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -188,6 +192,85 @@ create table if not exists public.turma_curso (
   atualizado_em  timestamptz not null default now()
 );
 
+-- ---------------------------------------------------------------------
+-- Gestão do curso: matrícula, frequência e notas (PPC v3.11, seções 12 e 15)
+-- Quem pode o quê sai das vagas da aba Instrutores (turma_curso.docentes):
+--   coordenador = docentes->'coordenador'->>'user_id'
+--   docente     = docentes->'disc'->'<código>'->'d1'|'d2'->>'user_id'
+-- (vagas antigas guardadas como texto simples não dão acesso)
+-- ---------------------------------------------------------------------
+create table if not exists public.matriculas (
+  id               uuid primary key default gen_random_uuid(),
+  turma_id         uuid not null references public.turmas(id) on delete cascade,
+  candidato_id     uuid not null unique references public.candidatos(id) on delete cascade,
+  user_id          uuid not null references auth.users(id) on delete cascade,
+  situacao         text not null default 'ativa' check (situacao in ('ativa','desligada')),
+  desligamento     text,            -- motivo (PPC 16.3) quando desligada
+  matriculado_em   timestamptz not null default now(),
+  por              uuid references auth.users(id)
+);
+create index if not exists matriculas_turma on public.matriculas (turma_id);
+
+-- frequência por dia e turno (P presente, F falta, A atraso acima de 15 min = falta, PPC 15.3)
+create table if not exists public.frequencias (
+  matricula_id   uuid not null references public.matriculas(id) on delete cascade,
+  data           date not null,
+  turno          text not null check (turno in ('Manhã','Tarde')),
+  status         text check (status in ('P','F','A')),
+  justificada    boolean not null default false,
+  doc_caminho    text,             -- documento enviado pelo aluno (bucket documentos)
+  doc_nome       text,
+  doc_em         timestamptz,
+  obs            text,
+  por            uuid references auth.users(id),
+  em             timestamptz not null default now(),
+  primary key (matricula_id, data, turno)
+);
+
+-- notas por componente: '01','02','03','04','06' (práticas), '07' (prática instrucional),
+-- 'prova' (prova final, 30) e 'rec' (recuperação, 100)
+create table if not exists public.notas (
+  matricula_id  uuid not null references public.matriculas(id) on delete cascade,
+  componente    text not null check (componente in ('01','02','03','04','06','07','prova','rec')),
+  pontos        numeric(5,2) check (pontos >= 0),
+  detalhe       jsonb,
+  por           uuid references auth.users(id),
+  em            timestamptz not null default now(),
+  primary key (matricula_id, componente)
+);
+
+create or replace function public.slot_uid(j jsonb) returns uuid
+language sql immutable as $$
+  select case when jsonb_typeof(j) = 'object' and coalesce(j->>'user_id','') <> '' then (j->>'user_id')::uuid end
+$$;
+create or replace function public.eh_coord(p_turma uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from turma_curso where turma_id = p_turma and slot_uid(docentes->'coordenador') = auth.uid())
+$$;
+-- disciplinas em que o usuário é docente na turma
+create or replace function public.disc_docente(p_turma uuid) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(d.k), '{}') from turma_curso tc, jsonb_each(coalesce(tc.docentes->'disc', '{}'::jsonb)) d(k, v)
+  where tc.turma_id = p_turma and jsonb_typeof(d.v) = 'object' and auth.uid() in (slot_uid(d.v->'d1'), slot_uid(d.v->'d2'))
+$$;
+create or replace function public.na_turma(p_turma uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select eh_coord(p_turma) or cardinality(disc_docente(p_turma)) > 0
+$$;
+create or replace function public.turma_da_matricula(p_mat uuid) returns uuid
+language sql stable security definer set search_path = public as $$
+  select turma_id from matriculas where id = p_mat
+$$;
+-- a equipe do curso vê os dados de inscrição de quem está matriculado na sua turma
+create or replace function public.equipe_ve_cand(p_cand uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from matriculas m where m.candidato_id = p_cand and na_turma(m.turma_id))
+$$;
+-- componente de nota -> disciplina cujos docentes lançam (prova final: disciplina 07; recuperação: coordenador)
+create or replace function public.disc_do_componente(p text) returns text
+language sql immutable as $$ select case when p = 'prova' then '07' when p = 'rec' then null else p end $$;
+
+
 -- Configurações gerais (duração do teste etc.)
 create table if not exists public.config (
   chave  text primary key,
@@ -245,6 +328,9 @@ alter table public.testes        enable row level security;
 alter table public.gabarito      enable row level security;
 alter table public.gabarito_turma enable row level security;
 alter table public.turma_curso   enable row level security;
+alter table public.matriculas    enable row level security;
+alter table public.frequencias   enable row level security;
+alter table public.notas         enable row level security;
 alter table public.config        enable row level security;
 alter table public.horarios      enable row level security;
 alter table public.entrevistas   enable row level security;
@@ -278,7 +364,7 @@ create policy inst_cis on public.instituicoes for all to authenticated using (pu
 
 -- candidatos: o próprio lê; CIS tudo; avaliador lê quem entrevista
 create policy cand_le on public.candidatos for select to authenticated
-  using (user_id = auth.uid() or public.eh_cis() or public.avalia(id));
+  using (user_id = auth.uid() or public.eh_cis() or public.avalia(id) or public.equipe_ve_cand(id));
 create policy cand_cis on public.candidatos for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 
 create policy doc_le on public.documentos for select to authenticated
@@ -296,6 +382,29 @@ create policy teste_cis on public.testes for all to authenticated using (public.
 
 create policy gab_cis on public.gabarito for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy curso_cis on public.turma_curso for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy curso_equipe_le on public.turma_curso for select to authenticated using (public.na_turma(turma_id));
+-- o aluno matriculado lê o QTS e os instrutores da sua turma
+create policy curso_aluno_le on public.turma_curso for select to authenticated
+  using (exists (select 1 from public.matriculas m where m.turma_id = turma_curso.turma_id and m.user_id = auth.uid()));
+-- matrículas: CIS grava; coordenador e docentes da turma leem; o aluno lê a própria
+create policy mat_cis on public.matriculas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy mat_le on public.matriculas for select to authenticated using (user_id = auth.uid() or public.na_turma(turma_id));
+create policy mat_coord_upd on public.matriculas for update to authenticated using (public.eh_coord(turma_id)) with check (public.eh_coord(turma_id));
+-- frequência: CIS e coordenador gravam; docentes leem; o aluno lê a própria
+create policy freq_cis on public.frequencias for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy freq_coord on public.frequencias for all to authenticated
+  using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
+create policy freq_le on public.frequencias for select to authenticated
+  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+-- notas: CIS e coordenador gravam tudo; docente grava só os componentes da sua disciplina; o aluno lê as próprias
+create policy notas_cis on public.notas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy notas_coord on public.notas for all to authenticated
+  using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
+create policy notas_doc on public.notas for all to authenticated
+  using (public.disc_do_componente(componente) = any (public.disc_docente(public.turma_da_matricula(matricula_id))))
+  with check (public.disc_do_componente(componente) = any (public.disc_docente(public.turma_da_matricula(matricula_id))));
+create policy notas_le on public.notas for select to authenticated
+  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
 create policy gabt_cis on public.gabarito_turma for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
 create policy cfg_le on public.config for select to anon, authenticated using (true);
 create policy cfg_cis on public.config for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
@@ -559,7 +668,7 @@ create or replace function public.trg_evento() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v jsonb;
 begin
-  if auth.uid() is not null and (eh_cis() or eh_avaliador()) then
+  if auth.uid() is not null and exists (select 1 from perfis where user_id = auth.uid()) then
     v := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
     insert into eventos (user_id, candidato_id, acao, detalhe)
     values (auth.uid(),
@@ -572,7 +681,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes','turma_curso'] loop
+  foreach t in array array['candidatos','conferencias','entrevistas','testes','turmas','horarios','instituicoes','turma_curso','matriculas','frequencias','notas'] loop
     execute format('drop trigger if exists auditoria on public.%I', t);
     execute format('create trigger auditoria after insert or update or delete on public.%I for each row execute function public.trg_evento()', t);
   end loop;
@@ -801,3 +910,33 @@ begin
 end $$;
 revoke all on function public.nova_tentativa(uuid, text) from public, anon;
 grant execute on function public.nova_tentativa(uuid, text) to authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- Aluno: envia o documento que justifica uma falta (PPC 15.1: até 24 h).
+-- O coordenador confere e marca a falta como justificada.
+-- ---------------------------------------------------------------------
+drop function if exists public.justificar_falta(uuid, date, text, text, text);
+create or replace function public.justificar_falta(p_mat uuid, p_data date, p_turno text, p_caminho text, p_nome text) returns void
+language plpgsql security definer set search_path = public as $$
+declare m matriculas;
+begin
+  select * into m from matriculas where id = p_mat;
+  if m.id is null or m.user_id <> auth.uid() then raise exception 'Matrícula não encontrada.'; end if;
+  if p_caminho not like auth.uid()::text || '/%' then raise exception 'Caminho de arquivo inválido.'; end if;
+  insert into frequencias (matricula_id, data, turno, doc_caminho, doc_nome, doc_em, em)
+  values (p_mat, p_data, p_turno, p_caminho, p_nome, now(), now())
+  on conflict (matricula_id, data, turno) do update set doc_caminho = excluded.doc_caminho, doc_nome = excluded.doc_nome, doc_em = now();
+  perform registrar_evento(m.candidato_id, 'justificativa_falta', jsonb_build_object('data', p_data, 'turno', p_turno, 'arquivo', p_nome));
+end $$;
+revoke all on function public.justificar_falta(uuid, date, text, text, text) from public, anon;
+grant execute on function public.justificar_falta(uuid, date, text, text, text) to authenticated;
+grant execute on function public.eh_coord(uuid), public.disc_docente(uuid), public.na_turma(uuid), public.turma_da_matricula(uuid),
+  public.equipe_ve_cand(uuid), public.slot_uid(jsonb), public.disc_do_componente(text) to authenticated;
+
+-- coordenador abre os documentos de justificativa dos alunos da sua turma
+drop policy if exists docs_coord_le on storage.objects;
+create policy docs_coord_le on storage.objects for select to authenticated
+  using (bucket_id = 'documentos' and exists (
+    select 1 from public.frequencias f join public.matriculas m on m.id = f.matricula_id
+    where f.doc_caminho = name and public.eh_coord(m.turma_id)));

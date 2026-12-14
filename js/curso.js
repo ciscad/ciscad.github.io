@@ -61,13 +61,79 @@ export function abasPresenca(qts, dias, docentes = {}) {
         const dd = DISC.find(x => x.c === c);
         // rótulo com o número da disciplina no PPC ("Disciplina 01"); a palestra tem rótulo próprio
         return { rotulo: dd?.rotulo || `Disciplina ${c}`, nome: (dd?.lista || discCompleto(c).replace(/^\d+\s*–\s*/, '')) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
-          doc: [d.d1, d.d2].slice(0, nDoc).map(x => (x || '').trim()).filter(Boolean).join(' e ') };
+          doc: [d.d1, d.d2].slice(0, nDoc).map(x => (slot(x).nome || '').trim()).filter(Boolean).join(' e ') };
       });
       // o modelo tem duas linhas de disciplina; a partir da terceira, junta na segunda
       const d2 = disc.length > 2 ? { rotulo: disc.slice(1).map(x => x.rotulo).join(' / '), nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
       // o PPC não prevê monitor: a lista não tem essa linha
-      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, coord: (docentes.coordenador || '').trim() });
+      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, coord: (slot(docentes.coordenador).nome || '').trim() });
     }
   });
   return out;
+}
+
+// ---------------------------------------------------------------------
+// Avaliação e frequência (PPC v3.11, itens 12.2 e 15)
+// ---------------------------------------------------------------------
+// componentes de nota: práticas avaliativas (12.2.2), prática instrucional, prova final e recuperação
+export const COMP = [
+  { k: '01', t: 'Prática 01', n: 'Sinesp Segurança', max: 7, disc: '01' },
+  { k: '02', t: 'Prática 02', n: 'CAD Configurações', max: 14, disc: '02' },
+  { k: '03', t: 'Prática 03', n: 'CAD Equipes', max: 10, disc: '03' },
+  { k: '04', t: 'Prática 04', n: 'CAD Ocorrências', max: 21, disc: '04' },
+  { k: '06', t: 'Prática 06', n: 'Sinesp+ e Sinesp SOS', max: 7, disc: '06' },
+  { k: '07', t: 'Prática instrucional', n: 'Vídeo (07)', max: 11, disc: '07' },
+  { k: 'prova', t: 'Prova final', n: '10 questões', max: 30, disc: '07' },
+  { k: 'rec', t: 'Recuperação', n: 'Prova única', max: 100, disc: null }];
+export const COMP_CURSO = COMP.filter(c => c.k !== 'rec');   // somam os 100 pontos
+export const MOTIVOS_DESLIG = ['A pedido do discente', 'Conduta (100 pontos ou conduta gravíssima)', 'Restrições médicas', 'Interesse da administração pública'];
+
+// slot de instrutor: aceita o formato antigo (texto) e o novo ({nome, user_id})
+export const slot = x => typeof x === 'string' ? { nome: x } : (x || {});
+
+// horas-aula de cada disciplina num turno (dia n do QTS, 0 = primeiro dia)
+export function horasTurno(qts, n, turno) {
+  const col = (qts.dias || [])[n] || [], out = {};
+  qts.horarios.forEach((h, k) => { const c = col[k]; if (!h.p && c && c.d && ((h.i < '12:00') === (turno === 'Manhã'))) out[c.d] = (out[c.d] || 0) + 1 });
+  return out;
+}
+// turnos com aula: [{n, iso, turno, horas: {disc: h}}]
+export function turnosComAula(qts, dias) {
+  const out = [];
+  dias.forEach((iso, n) => ['Manhã', 'Tarde'].forEach(turno => { const horas = horasTurno(qts, n, turno); if (Object.keys(horas).length) out.push({ n, iso, turno, horas }) }));
+  return out;
+}
+// resumo da frequência de um aluno (PPC 15.1 a 15.3 e 15.6)
+// freqs: [{data, turno, status, justificada}]
+export function resumoFreq(qts, dias, freqs) {
+  const turnos = turnosComAula(qts, dias), carga = cargaQts(qts, dias.length), total = Object.values(carga).reduce((a, b) => a + b, 0);
+  let fJ = 0, fN = 0, lancados = 0; const porDisc = {};
+  for (const t of turnos) {
+    const f = freqs.find(x => x.data === t.iso && x.turno === t.turno);
+    if (!f || !f.status) continue;
+    lancados++;
+    if (f.status === 'P') continue;
+    const h = Object.values(t.horas).reduce((a, b) => a + b, 0);
+    if (f.justificada) fJ += h; else fN += h;
+    for (const [d, hd] of Object.entries(t.horas)) porDisc[d] = (porDisc[d] || 0) + hd;
+  }
+  const limTotal = Math.floor(total * 0.10);
+  const excedeDisc = Object.entries(porDisc).filter(([d, h]) => d !== 'P' && carga[d] && h > carga[d] * 0.5).map(([d]) => d);   // a palestra não é disciplina (8.3)
+  const reprovado = fN > 0 || fJ + fN > limTotal || excedeDisc.length > 0;
+  const motivo = fN > 0 ? 'falta não justificada' : fJ > limTotal ? `faltas justificadas acima de 10% (${limTotal} h)` : excedeDisc.length ? `mais de 50% de faltas em ${excedeDisc.join(', ')}` : '';
+  return { turnos: turnos.length, lancados, fJ, fN, horasFalta: fJ + fN, limTotal, porDisc, excedeDisc, reprovado, motivo, total };
+}
+// situação de notas (PPC 12.2.6 e 12.2.7). notas: {comp: pontos}
+export function situacaoNotas(notas, { desligada = false, freqReprovado = false } = {}) {
+  if (desligada) return { k: 'deslig', t: 'Desligado', total: null, final: null };
+  const val = k => notas[k] == null || notas[k] === '' ? null : +notas[k];
+  const faltam = COMP_CURSO.filter(c => val(c.k) == null);
+  const total = COMP_CURSO.reduce((a, c) => a + (val(c.k) || 0), 0);
+  const abaixo = COMP_CURSO.filter(c => val(c.k) != null && val(c.k) < c.max * 0.5);
+  if (freqReprovado) return { k: 'reprov', t: 'Reprovado por frequência', total, final: null, abaixo };
+  if (faltam.length) return { k: 'andamento', t: `Em andamento (faltam ${faltam.length} nota${faltam.length > 1 ? 's' : ''})`, total, final: null, abaixo, faltam };
+  if (total >= 70 && !abaixo.length) return { k: 'aprov', t: 'Aprovado', total, final: Math.round(total * 100) / 100, abaixo };
+  const rec = val('rec');
+  if (rec == null) return { k: 'rec', t: 'Em recuperação', total, final: null, abaixo };
+  return rec >= 70 ? { k: 'aprov', t: 'Aprovado na recuperação', total, final: 70, abaixo, rec } : { k: 'reprov', t: 'Reprovado', total, final: null, abaixo, rec };
 }

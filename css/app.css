@@ -340,3 +340,24 @@ tr.click:hover td{background:#eef5fb}
 .pcit{font-size:14px;margin:8px 0 0}
 .pplano{border-left:4px solid var(--verde);background:#f3faf5;border-radius:8px;padding:10px 14px;margin-bottom:6px}.pplano p{margin:0;font-style:italic}
 @media(max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== CURSO: matrícula, frequência, notas e etapa do aluno ===== */
+.steps.seis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.steps button.curso{border-top-color:#16597B}
+.vaga{display:flex;flex-direction:column;gap:4px;min-width:220px}.vaga select{font-size:13px;color:#16597B}
+.vagacoord{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;max-width:620px}.vagacoord>b{padding-top:8px}
+.turnos{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.turnos button{border:1px solid #c9d5df;background:#fff;border-radius:6px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;color:#0C326F}
+.turnos button.ok{border-color:#2e8540;color:#1f6b31}.turnos button.on{background:#0C326F;color:#fff;border-color:#0C326F}
+table.freq td.pf{white-space:nowrap}.chip.mini span{padding:4px 10px;font-size:13px}
+table.freq input[type=text]{width:100%;min-width:140px}
+tr.deslig td{color:#76868E;background:#f4f6f8}
+table.notas input.nota{width:62px;text-align:right;padding:4px 6px}
+table.notas th{white-space:nowrap;font-size:13px}td.baixo,td.baixo input{color:#b3261e;font-weight:600}
+table.qtsler td.qc{font-size:13px;min-width:86px}
+dialog.dlg{border:0;border-radius:10px;padding:20px 22px;max-width:440px;width:92vw;box-shadow:0 10px 40px rgba(12,50,111,.3)}
+dialog.dlg::backdrop{background:rgba(12,50,111,.35)}dialog.dlg label{display:block;margin:10px 0}
+@media(max-width:600px){.steps.seis{grid-template-columns:repeat(6,minmax(0,1fr))}}
+table.freq .pf .chips{flex-wrap:nowrap;gap:4px;margin:0}
+table.notas td:first-child,table.freq td:first-child{min-width:170px}
+table.notas input.nota{width:54px}table.notas th{padding-left:6px;padding-right:6px}
