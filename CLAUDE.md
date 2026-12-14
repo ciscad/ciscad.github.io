@@ -22,6 +22,7 @@
   - `index.html`;
   - `css/app.css`;
   - `js/app.js`: um módulo ES só, que usa supabase-js@2 via jsdelivr e o SheetJS do cdnjs para gerar o .xlsx;
+  - `js/presenca.js`: lista de presença (ExcelJS), testável no Node;
   - `js/config.js`: URL do Supabase e chave **publishable/anon**, que é pública. **Nunca** usar a chave service_role.
 - **Banco:** `supabase/schema.sql`. Roda inteiro no SQL Editor e pode ser rodado de novo sem perder dados: usa `if not exists`, `create or replace` e `drop policy`/`drop function if exists` antes de recriar.
   - Ao mudar a assinatura de uma função, inclua o `drop function` da assinatura antiga.
@@ -47,12 +48,13 @@
   1. Lista de turmas abertas.
   2. Login ou criação de conta (e-mail e senha).
   3. Cinco etapas: Inscrição, Documentos (requisitos 14.1 a 14.7 do PPC), Teste, Entrevista (escolhe um horário livre) e Resultado.
-- **CIS/Sinesp:** duas áreas no topo. **Turmas** tem o seletor da turma em trabalho e as etapas 1 a 5, que dependem dela. **Configurações gerais** tem Usuários e equipe, que vale para todas as turmas e não mostra seletor de turma (`ABAS_GERAIS` no `app.js`).
+- **CIS/Sinesp:** duas áreas no topo. **Turmas** tem o seletor da turma em trabalho e as etapas 1 a 6, que dependem dela. **Configurações gerais** tem Usuários e equipe, que vale para todas as turmas e não mostra seletor de turma (`ABAS_GERAIS` no `app.js`).
   1. Criar e editar turma: lista de turmas com editar, abrir/fechar e excluir (só sem inscritos), mais as instituições.
   2. Teste da turma: áudio e gabarito da parte A **por turma**, com até 12 elementos que dividem 30 pontos. O áudio da turma fica em `turmas.audio`; o gabarito próprio, na tabela `gabarito_turma`, que sobrepõe o padrão (tabela `gabarito`) chave por chave. A função interna `gab(p_turma, p_chave)` devolve o gabarito em vigor e é usada pelas funções de correção. Turma sem áudio ou gabarito próprio usa o padrão. B e C são iguais em todas as turmas.
-  3. Avaliar pré-qualificação: conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando".
+  3. Avaliar pré-qualificação: conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando". O botão "Liberar" também fica na coluna Nova tentativa da tabela de inscritos.
   4. Marcar agenda: calendário semanal; clicar no bloco para editar.
   5. Entrevistas e resultado: ficha com 3 dimensões, níveis 0/1/2, apto se não houver 0 e a soma for de pelo menos 4. Publicar e exportar CSV.
+  6. Selecionados: aptos no resultado final, em ordem alfabética, com exportação CSV e a **lista de presença** em .xlsx no modelo Senasp/DGI (uma aba por dia útil e turno, mais uma em branco), gerada por `js/presenca.js` com a ExcelJS carregada sob demanda do jsDelivr. O brasão do modelo não está na planilha (falta uma imagem boa).
   Configurações gerais: Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
 - **Teste:**

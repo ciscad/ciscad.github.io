@@ -1,5 +1,6 @@
 // Processo seletivo CISCAD – página real (GitHub Pages + Supabase)
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { listaPresenca, diasUteis, ufDe } from './presenca.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, AUDIO_URL, AUDIO_SEGUNDOS, OFICIO_URL, CARTILHA_URL } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -527,13 +528,13 @@ function validCPF(v) {
 
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
 const isCis = () => G.perfil === 'cis';
-const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
+const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'], ['selec', 'Selecionados', 'fa-list-check'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
 const ABAS_GERAIS = ['usuarios'];   // valem para todas as turmas
 function abaInfo(k) {
   const L = G.cands;
   return { turma: `${G.inst.length} instituições`, pre: `${L.filter(c => !c.pre).length} a avaliar · ${L.length} inscritos`, agenda: `${G.horarios.filter(h => !h.candidato_id).length} livres · ${G.horarios.length} horários`,
-    entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: `${G.turma.audio ? 'áudio próprio' : 'áudio padrão'} · ${Object.keys(G.gabTurma || {}).length ? 'gabarito próprio' : 'gabarito padrão'}`, equipe: `${G.equipe.length} pessoas`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
+    entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: `${G.turma.audio ? 'áudio próprio' : 'áudio padrão'} · ${Object.keys(G.gabTurma || {}).length ? 'gabarito próprio' : 'gabarito padrão'}`, equipe: `${G.equipe.length} pessoas`, selec: `${G.cands.filter(c => finalRes(c) === 'apto').length} aptos · ${G.turma.vagas} vagas`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
 }
 function equipeView() {
   stopAll();
@@ -560,6 +561,7 @@ ${abasTurma.length > 1 ? `<nav class="steps abas" aria-label="Etapas da turma" s
   else if (G.aba === 'entrev') { const aptos = G.cands.filter(c => c.pre === 'apto'); const s2 = aptos.find(c => c.id === G.sel); html += tabela(aptos, 'entrev', isCis() ? 'Entrevistas e resultado final' : 'Seus entrevistados', 'Só aparecem os aptos na pré-qualificação. Clique num candidato para preencher a ficha da entrevista.', isCis()) + (s2 ? detail(s2, 'entrev') : '') }
   else if (G.aba === 'teste') html += testeCard();
   else if (G.aba === 'usuarios') html += usuariosCard();
+  else if (G.aba === 'selec') html += selecCard();
   $('#app').innerHTML = html;
   if (geral) G.abaGeral = G.aba; else G.abaTurma = G.aba;
   $$('[data-aba], [data-area]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba || b.dataset.area; render(); window.scrollTo(0, 0) });
@@ -568,8 +570,8 @@ ${abasTurma.length > 1 ? `<nav class="steps abas" aria-label="Etapas da turma" s
 function tabela(list, modo, titulo, dica, pub) {
   const t = G.turma;
   return `<section class="card"><h2>${esc(titulo)}</h2><p class="lead">${list.length} candidato(s) · ${G.cands.filter(c => c.pre === 'apto').length} aptos na pré-qualificação · ${G.cands.filter(c => finalRes(c) === 'apto').length} aptos no resultado final · ${t.vagas} vagas. ${esc(dica)}</p>
-${list.length ? `<div class="scroll"><table><thead><tr><th>Candidato</th><th>Papel</th>${modo === 'pre' ? '<th>Docs</th><th>Teste</th><th>Pré-qualificação</th>' : '<th>Teste</th><th>Entrevista</th><th>Ficha</th><th>Final</th>'}</tr></thead><tbody>
-${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b>${tentDe(c.id).length ? ` <span class="pill idle">${tentDe(c.id).length + 1}ª tentativa</span>` : ''}<br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}</tr>` }).join('')}
+${list.length ? `<div class="scroll"><table><thead><tr><th>Candidato</th><th>Papel</th>${modo === 'pre' ? '<th>Docs</th><th>Teste</th><th>Pré-qualificação</th><th>Nova tentativa</th>' : '<th>Teste</th><th>Entrevista</th><th>Ficha</th><th>Final</th>'}</tr></thead><tbody>
+${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b><br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td><td>${podeNovaTent(c) ? `<button type="button" class="btn ghost mini" data-nt="${c.id}" title="Liberar nova tentativa do teste"><i class="fas fa-rotate-right"></i> Liberar ${tentDe(c.id).length + 2}ª</button>` : ''}${tentDe(c.id).length ? `${podeNovaTent(c) ? '<br>' : ''}<span class="note">${tentDe(c.id).length + 1}ª tentativa</span>` : podeNovaTent(c) ? '' : '<span class="note">–</span>'}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}</tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhum candidato nesta etapa ainda.</p>'}
 ${pub ? `<div class="row"><button class="btn ${t.resultado_publicado ? 'ghost' : 'red'}" id="pub">${t.resultado_publicado ? 'Resultado publicado · desfazer' : 'Publicar resultado final'}</button><button class="btn ghost" id="exp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>` : ''}</section>`;
 }
@@ -731,11 +733,19 @@ function bindEquipe(c) {
   $$('[data-tog]').forEach(b => b.onclick = async () => { const x = G.turmas.find(t => t.id === b.dataset.tog); try { await run(async () => must(await sb.from('turmas').update({ ativa: !x.ativa }).eq('id', x.id)), x.ativa ? 'Turma fechada: saiu da lista de turmas abertas.' : 'Turma aberta: aparece na lista.') } catch (e) { } await loadBase(); await loadEquipe(); render() });
   $$('[data-del]').forEach(b => b.onclick = async () => { const x = G.turmas.find(t => t.id === b.dataset.del); if (!confirm(`Excluir a ${x.nome}? Os horários e instituições dela também serão apagados. Não dá para desfazer.`)) return; try { await run(async () => must(await sb.from('turmas').delete().eq('id', x.id)), 'Turma excluída.') } catch (e) { return } if (G.turma?.id === x.id) G.turma = null; await escolher(G.turma?.id || null) });
   bindNovaTurma();
+  $$('[data-nt]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const c = G.cands.find(x => x.id === b.dataset.nt);
+    const motivo = prompt(`Liberar a ${tentDe(c.id).length + 2}ª tentativa do teste para ${c.nome}?\n\nAs respostas e notas atuais vão para o histórico, o teste recomeça do zero e a pré-qualificação volta para "Aguardando". Avise o candidato.\n\nMotivo (registro interno, ex.: recurso deferido, processo SEI nº ...):`, '');
+    if (motivo === null) return;
+    try { await run(async () => must(await sb.rpc('nova_tentativa', { p_cand: c.id, p_motivo: motivo.trim() || null })), 'Nova tentativa liberada. Avise o candidato.') } catch (err) { }
+    await reload();
+  });
   $$('tr[data-id]').forEach(tr => { tr.onclick = () => { G.sel = tr.dataset.id; render() }; tr.onkeydown = e => { if (e.key === 'Enter') tr.onclick() } });
   const upd = async (fn, msg) => { try { await run(fn, msg) } catch (e) { } await reload() };
   ($('#atu') || {}).onclick = () => reload().then(() => toast('Dados atualizados.'));
   if (isCis()) {
-    bindUsuarios();
+    bindUsuarios(); bindSelec();
     ($('#pub') || {}).onclick = () => upd(async () => must(await sb.from('turmas').update({ resultado_publicado: !G.turma.resultado_publicado }).eq('id', G.turma.id)), G.turma.resultado_publicado ? 'Publicação desfeita.' : 'Resultado publicado.');
     ($('#exp') || {}).onclick = exportar;
     ($('#fT') || {}).onsubmit = e => { e.preventDefault(); upd(async () => must(await sb.from('turmas').update({ nome: $('#tNome').value.trim(), local: $('#tLocal').value.trim() || null, observacao: $('#tObs').value.trim() || null, ativa: $('#tAtiva').checked, forma: $('#tForma').value, inicio: $('#tIni').value, fim: $('#tFim').value, vagas: Math.min(25, +$('#tVag').value || 25), inscricoes_ate: $('#tPra').value }).eq('id', G.turma.id)), 'Turma salva.').then(loadBase).then(render) };
@@ -859,6 +869,45 @@ function bindUsuarios() {
     download(`CISCAD_usuarios_${new Date().toLocaleDateString('en-CA', { timeZone: TZ })}.csv`, '\ufeff' + csv, 'text/csv');
   };
   pinta();
+}
+/* selecionados após as entrevistas (resultado final apto) */
+const selecionados = () => G.cands.filter(c => finalRes(c) === 'apto').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+function selecCard() {
+  const L = selecionados(), t = G.turma, semFicha = G.cands.filter(c => c.pre === 'apto' && !fichaRes(c)).length;
+  return `<section class="card"><h2>Selecionados da ${esc(t.nome)}</h2>
+<p class="lead">Candidatos aptos no resultado final (pré-qualificação e entrevista), em ordem alfabética: ${L.length} para ${t.vagas} vagas. ${t.resultado_publicado ? 'Resultado publicado.' : 'O resultado ainda não foi publicado para os candidatos.'}</p>
+${semFicha ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> ${semFicha} candidato(s) aptos na pré-qualificação ainda estão sem a ficha da entrevista completa. A lista pode mudar.</p>` : ''}
+${L.length > t.vagas ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> Há mais aptos (${L.length}) que vagas (${t.vagas}). A página não define quem fica com a vaga; decida antes de enviar a lista.</p>` : ''}
+<div class="row"><button type="button" class="btn red" id="lpXlsx" ${L.length ? '' : 'disabled'}><i class="fas fa-file-excel"></i> Lista de presença (.xlsx, modelo Senasp)</button><button type="button" class="btn ghost" id="selCsv" ${L.length ? '' : 'disabled'}><i class="fas fa-file-csv"></i> Exportar lista de selecionados</button></div>
+<p class="note">A lista de presença tem uma aba por dia útil do curso (${fmt(t.inicio)} a ${fmt(t.fim)}), manhã e tarde, mais uma aba em branco. Data, turno, curso e alunos vêm preenchidos; disciplinas, horários, docentes, monitor e coordenador ficam para preencher.</p>
+${L.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>Nome completo</th><th>Cargo / Função</th><th>Órgão</th><th>UF</th><th>E-mail</th><th>Telefone</th><th>Papéis</th><th>Teste</th></tr></thead><tbody>
+${L.map((c, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(c.nome)}</b></td><td>${esc(c.cargo)}</td><td>${esc(c.inst)}<br><span class="note">${esc(c.unidade)}</span></td><td>${esc(ufDe(c.mun))}</td><td>${esc(c.email)}</td><td>${esc(c.tel)}</td><td>${esc(c.papeis.join(', '))}</td><td class="n">${total(c) ?? '–'}</td></tr>`).join('')}
+</tbody></table></div>` : '<p class="note">Nenhum candidato apto no resultado final ainda.</p>'}</section>`;
+}
+let excelJS = null;
+async function carregaExcelJS() {
+  if (window.ExcelJS) return window.ExcelJS;
+  if (!excelJS) excelJS = new Promise((ok, erro) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'; sc.onload = () => ok(window.ExcelJS); sc.onerror = () => { excelJS = null; erro(new Error('Não foi possível carregar o gerador de planilhas. Verifique a internet e tente de novo.')) }; document.head.append(sc) });
+  return excelJS;
+}
+function bindSelec() {
+  const b = $('#lpXlsx'); if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const t = G.turma, ExcelJS = await carregaExcelJS();
+      const buf = await listaPresenca(ExcelJS, { curso: `Curso de Implantação e Sustentação do Sinesp CAD (CISCAD) – ${t.nome}`, dias: diasUteis(t.inicio, t.fim), turnos: ['Manhã', 'Tarde'],
+        alunos: selecionados().map(c => ({ nome: c.nome, cargo: c.cargo, orgao: c.inst, uf: ufDe(c.mun), email: c.email })) });
+      download(`CISCAD_${t.nome.replace(/\W+/g, '_')}_lista_de_presenca.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      toast('Lista de presença gerada.');
+    } catch (e) { toast(errMsg(e), true) } finally { b.disabled = false }
+  };
+  $('#selCsv').onclick = () => {
+    const cols = [['Nº', (c, i) => i + 1], ['Nome completo', c => c.nome], ['CPF', c => c.cpf], ['Cargo / Função', c => c.cargo], ['Matrícula', c => c.matricula], ['Órgão', c => c.inst], ['Unidade', c => c.unidade], ['Município', c => c.mun], ['UF', c => ufDe(c.mun)],
+      ['E-mail', c => c.email], ['Telefone', c => c.tel], ['Papéis', c => c.papeis.join('; ')], ['Chefia que indicou', c => c.chefe], ['E-mail da chefia', c => c.chefeEmail], ['Nota do teste', c => total(c)]];
+    const csv = [cols.map(c => c[0]).join(';'), ...selecionados().map((c, i) => cols.map(([, fn]) => '"' + String(fn(c, i) ?? '').replace(/"/g, '""') + '"').join(';'))].join('\r\n');
+    download(`CISCAD_${G.turma.nome.replace(/\W+/g, '_')}_selecionados.csv`, '\ufeff' + csv, 'text/csv');
+  };
 }
 async function exportar() {
   try {
