@@ -97,11 +97,21 @@ export function horasTurno(qts, n, turno) {
   qts.horarios.forEach((h, k) => { const c = col[k]; if (!h.p && c && c.d && ((h.i < '12:00') === (turno === 'Manhã'))) out[c.d] = (out[c.d] || 0) + 1 });
   return out;
 }
-// turnos com aula: [{n, iso, turno, horas: {disc: h}}]
+// horas-aula de um turno, uma a uma: [{i, f, d}] (início, fim, disciplina)
+export function aulasTurno(qts, n, turno) {
+  const col = (qts.dias || [])[n] || [];
+  return qts.horarios.map((h, k) => ({ h, c: col[k] })).filter(({ h, c }) => !h.p && c && c.d && ((h.i < '12:00') === (turno === 'Manhã'))).map(({ h, c }) => ({ i: h.i, f: h.f, d: c.d }));
+}
+// turnos com aula: [{n, iso, turno, horas: {disc: h}, aulas: [{i, f, d}]}]
 export function turnosComAula(qts, dias) {
   const out = [];
-  dias.forEach((iso, n) => ['Manhã', 'Tarde'].forEach(turno => { const horas = horasTurno(qts, n, turno); if (Object.keys(horas).length) out.push({ n, iso, turno, horas }) }));
+  dias.forEach((iso, n) => ['Manhã', 'Tarde'].forEach(turno => { const horas = horasTurno(qts, n, turno); if (Object.keys(horas).length) out.push({ n, iso, turno, horas, aulas: aulasTurno(qts, n, turno) }) }));
   return out;
+}
+// horas-aula perdidas num registro de frequência: falta no turno inteiro, ou só nas horas marcadas (falta parcial)
+export function aulasPerdidas(t, f) {
+  if (!f || f.status !== 'F') return [];
+  return f.horas && f.horas.length ? t.aulas.filter(a => f.horas.includes(a.i)) : t.aulas;
 }
 // resumo da frequência de um aluno (PPC 15.1 a 15.3 e 15.6)
 // freqs: [{data, turno, status, justificada}]
@@ -112,10 +122,10 @@ export function resumoFreq(qts, dias, freqs) {
     const f = freqs.find(x => x.data === t.iso && x.turno === t.turno);
     if (!f || !f.status) continue;
     lancados++;
-    if (f.status === 'P') continue;
-    const h = Object.values(t.horas).reduce((a, b) => a + b, 0);
-    if (f.justificada) fJ += h; else fN += h;
-    for (const [d, hd] of Object.entries(t.horas)) porDisc[d] = (porDisc[d] || 0) + hd;
+    const perd = aulasPerdidas(t, f);   // presente e atraso de até 15 min (PPC 15.3 e 16.1) não perdem horas
+    if (!perd.length) continue;
+    if (f.justificada) fJ += perd.length; else fN += perd.length;
+    for (const a of perd) porDisc[a.d] = (porDisc[a.d] || 0) + 1;
   }
   const limTotal = Math.floor(total * 0.10);
   const excedeDisc = Object.entries(porDisc).filter(([d, h]) => d !== 'P' && carga[d] && h > carga[d] * 0.5).map(([d]) => d);   // a palestra não é disciplina (8.3)

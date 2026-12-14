@@ -24,23 +24,31 @@ create table if not exists public.perfis (
   user_id    uuid primary key references auth.users(id) on delete cascade,
   email      text not null,
   nome       text,
-  papel      text not null check (papel in ('cis','avaliador','coordenador','docente')),
+  papeis     text[] not null default '{}',   -- uma pessoa pode ter vários papéis
   criado_em  timestamptz not null default now()
 );
 
--- novos perfis do curso (coordenador e docente): atualiza a regra em bancos já criados
-alter table public.perfis drop constraint if exists perfis_papel_check;
-alter table public.perfis add constraint perfis_papel_check check (papel in ('cis','avaliador','coordenador','docente'));
+-- bancos criados antes: a coluna "papel" (um papel só) vira "papeis" (vários)
+alter table public.perfis add column if not exists papeis text[] not null default '{}';
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'perfis' and column_name = 'papel') then
+    execute 'update public.perfis set papeis = array[papel] where cardinality(papeis) = 0 and papel is not null';
+    execute 'alter table public.perfis drop constraint if exists perfis_papel_check';
+    execute 'alter table public.perfis drop column papel';
+  end if;
+end $$;
+alter table public.perfis drop constraint if exists perfis_papeis_check;
+alter table public.perfis add constraint perfis_papeis_check
+  check (cardinality(papeis) > 0 and papeis <@ array['cis','avaliador','coordenador','docente']);
 
+create or replace function public.tem_papel(p text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from perfis where user_id = auth.uid() and p = any(papeis))
+$$;
 create or replace function public.eh_cis() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from perfis where user_id = auth.uid() and papel = 'cis')
-$$;
-
+language sql stable security definer set search_path = public as $$ select tem_papel('cis') $$;
 create or replace function public.eh_avaliador() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from perfis where user_id = auth.uid() and papel = 'avaliador')
-$$;
+language sql stable security definer set search_path = public as $$ select tem_papel('avaliador') $$;
 
 -- ---------------------------------------------------------------------
 -- Turma e instituições atendidas
@@ -216,7 +224,8 @@ create table if not exists public.frequencias (
   matricula_id   uuid not null references public.matriculas(id) on delete cascade,
   data           date not null,
   turno          text not null check (turno in ('Manhã','Tarde')),
-  status         text check (status in ('P','F','A')),
+  status         text check (status in ('P','F','A')),   -- P presente, A atraso de até 15 min (presente; conduta leve), F falta
+  horas          text[],           -- falta parcial: início das horas-aula perdidas ('08:00'...); nulo = turno inteiro
   justificada    boolean not null default false,
   doc_caminho    text,             -- documento enviado pelo aluno (bucket documentos)
   doc_nome       text,
@@ -226,6 +235,7 @@ create table if not exists public.frequencias (
   em             timestamptz not null default now(),
   primary key (matricula_id, data, turno)
 );
+alter table public.frequencias add column if not exists horas text[];
 
 -- notas por componente: '01','02','03','04','06' (práticas), '07' (prática instrucional),
 -- 'prova' (prova final, 30) e 'rec' (recuperação, 100)
@@ -245,13 +255,13 @@ language sql immutable as $$
 $$;
 create or replace function public.eh_coord(p_turma uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from turma_curso where turma_id = p_turma and slot_uid(docentes->'coordenador') = auth.uid())
+  select tem_papel('coordenador') and exists (select 1 from turma_curso where turma_id = p_turma and slot_uid(docentes->'coordenador') = auth.uid())
 $$;
 -- disciplinas em que o usuário é docente na turma
 create or replace function public.disc_docente(p_turma uuid) returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(d.k), '{}') from turma_curso tc, jsonb_each(coalesce(tc.docentes->'disc', '{}'::jsonb)) d(k, v)
-  where tc.turma_id = p_turma and jsonb_typeof(d.v) = 'object' and auth.uid() in (slot_uid(d.v->'d1'), slot_uid(d.v->'d2'))
+  where tc.turma_id = p_turma and jsonb_typeof(d.v) = 'object' and auth.uid() in (slot_uid(d.v->'d1'), slot_uid(d.v->'d2')) and tem_papel('docente')
 $$;
 create or replace function public.na_turma(p_turma uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -645,22 +655,25 @@ begin
   return 'apto';
 end $$;
 
--- equipe: definir perfil por e-mail (só CIS)
-create or replace function public.definir_perfil(p_email text, p_papel text, p_nome text default null) returns void
+-- equipe: definir os papéis de uma conta por e-mail (só CIS). Lista vazia tira a pessoa da equipe.
+drop function if exists public.definir_perfil(text, text, text);
+create or replace function public.definir_perfil(p_email text, p_papeis text[], p_nome text default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare u uuid;
+declare u uuid; v text[];
 begin
   if not eh_cis() then raise exception 'Apenas a CIS/Sinesp define perfis.'; end if;
   select id into u from auth.users where lower(email) = lower(trim(p_email));
   if u is null then raise exception 'Essa pessoa ainda não criou conta na página. Peça que ela crie a conta e tente de novo.'; end if;
-  if p_papel is null then
-    if u = auth.uid() then raise exception 'Você não pode remover o próprio perfil.'; end if;
+  select coalesce(array_agg(distinct x order by x), '{}') into v from unnest(coalesce(p_papeis, '{}')) x where x is not null;
+  if not v <@ array['cis','avaliador','coordenador','docente'] then raise exception 'Papel inválido.'; end if;
+  if u = auth.uid() and not 'cis' = any(v) then raise exception 'Você não pode tirar o próprio papel de CIS/Sinesp.'; end if;
+  if cardinality(v) = 0 then
     delete from perfis where user_id = u;
   else
-    insert into perfis (user_id, email, nome, papel) values (u, lower(trim(p_email)), p_nome, p_papel)
-    on conflict (user_id) do update set papel = excluded.papel, nome = coalesce(excluded.nome, perfis.nome);
+    insert into perfis (user_id, email, nome, papeis) values (u, lower(trim(p_email)), p_nome, v)
+    on conflict (user_id) do update set papeis = excluded.papeis, nome = coalesce(excluded.nome, perfis.nome);
   end if;
-  perform registrar_evento(null, 'perfil', jsonb_build_object('email', p_email, 'papel', p_papel));
+  perform registrar_evento(null, 'perfil', jsonb_build_object('email', p_email, 'papeis', v));
 end $$;
 
 -- auditoria das ações da CIS/avaliador
@@ -693,7 +706,7 @@ grant execute on function public.eh_cis(), public.eh_avaliador(), public.meu_can
   public.salvar_inscricao(jsonb), public.salvar_declaracoes(uuid,jsonb), public.registrar_documento(uuid,text,text,text),
   public.minutos_teste(), public.iniciar_teste(uuid), public.enviar_parte_a(uuid,text,text,text,int[]), public.enviar_parte_b(uuid,jsonb),
   public.enviar_parte_c(uuid,jsonb), public.horarios_disponiveis(uuid), public.agendar_entrevista(uuid), public.meu_resultado(uuid),
-  public.definir_perfil(text,text,text), public.avalia(uuid)
+  public.definir_perfil(text,text[],text), public.avalia(uuid), public.tem_papel(text)
   to authenticated;
 grant execute on function public.minutos_teste() to anon;
 drop function if exists public.turma_ativa_id();
@@ -822,10 +835,10 @@ grant execute on function public.meu_teste_correcao(uuid) to authenticated;
 drop function if exists public.listar_usuarios();
 create or replace function public.listar_usuarios()
 returns table (user_id uuid, email text, criado_em timestamptz, confirmado_em timestamptz, ultimo_acesso timestamptz,
-               papel text, nome text, cpf text, instituicao text, inscricoes jsonb)
+               papeis text[], nome text, cpf text, instituicao text, inscricoes jsonb)
 language sql stable security definer set search_path = public as $$
   select u.id, u.email::text, u.created_at, u.email_confirmed_at, u.last_sign_in_at,
-         p.papel,
+         p.papeis,
          coalesce(p.nome, ult.nome),
          ult.cpf, ult.instituicao,
          coalesce((select jsonb_agg(jsonb_build_object('candidato_id', c.id, 'turma_id', t.id, 'turma', t.nome,
@@ -850,8 +863,8 @@ where not exists (select 1 from public.turmas);
 -- PRIMEIRO ACESSO DA CIS/SINESP
 -- Depois de criar a sua conta na página, rode UMA vez, trocando o e-mail:
 --
---   insert into public.perfis (user_id, email, nome, papel)
---   select id, email, 'Seu nome', 'cis' from auth.users where email = 'seu.email@exemplo.gov.br';
+--   insert into public.perfis (user_id, email, nome, papeis)
+--   select id, email, 'Seu nome', array['cis'] from auth.users where email = 'seu.email@exemplo.gov.br';
 --
 -- A partir daí, a própria página (área CIS/Sinesp > Equipe) inclui
 -- outros membros da CIS e os avaliadores.

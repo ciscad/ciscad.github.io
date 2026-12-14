@@ -361,3 +361,9 @@ dialog.dlg::backdrop{background:rgba(12,50,111,.35)}dialog.dlg label{display:blo
 table.freq .pf .chips{flex-wrap:nowrap;gap:4px;margin:0}
 table.notas td:first-child,table.freq td:first-child{min-width:170px}
 table.notas input.nota{width:54px}table.notas th{padding-left:6px;padding-right:6px}
+/* papéis múltiplos e falta parcial */
+.upapeis{display:grid;grid-template-columns:repeat(2,max-content);gap:2px 12px;font-size:13px}.upapeis label{white-space:nowrap}.upapeis .trava{color:#76868E}
+.vaga .aviso{color:#9a5b00}
+table.freq .pf .chips{flex-wrap:wrap}
+table.freq .horas{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:6px 8px;background:#fff7ef;border:1px solid #f7c9a0;border-radius:6px;font-size:13px}
+table.freq .horas label{white-space:nowrap}

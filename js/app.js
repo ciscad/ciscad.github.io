@@ -1,7 +1,7 @@
 // Processo seletivo CISCAD – página real (GitHub Pages + Supabase)
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { listaPresenca, diasUteis, ufDe } from './presenca.js';
-import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, resumoFreq, situacaoNotas } from './curso.js';
+import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, aulasPerdidas, resumoFreq, situacaoNotas } from './curso.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, AUDIO_URL, AUDIO_SEGUNDOS, OFICIO_URL, CARTILHA_URL } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -123,7 +123,11 @@ const finalRes = c => c.pre === 'inapto' ? 'inapto' : c.pre !== 'apto' ? '' : fi
 const TKEY = 'ciscad-turma', MKEY = 'ciscad-modo';
 const staff = () => !!G.perfil && !G.asAluno;
 const PAPEL_NOME = { cis: 'CIS/Sinesp', avaliador: 'Avaliador', coordenador: 'Coordenador', docente: 'Docente' };
-const ehEquipeCurso = () => staff() && ['coordenador', 'docente'].includes(G.perfil);
+const tem = r => (G.papeis || []).includes(r);
+const PAPEIS_EQ = ['cis', 'avaliador', 'coordenador', 'docente'];
+const papeisTxt = ps => PAPEIS_EQ.filter(r => (ps || []).includes(r)).map(r => PAPEL_NOME[r]).join(' + ');
+// coordenador/docente sem CIS nem avaliador: só as turmas em que foi designado
+const ehEquipeCurso = () => staff() && !tem('cis') && !tem('avaliador') && (tem('coordenador') || tem('docente'));
 async function loadBase() {
   let q = sb.from('turmas').select('*').order('inicio');
   if (!staff()) q = q.eq('ativa', true);
@@ -145,8 +149,8 @@ async function loadBase() {
 }
 async function loadPerfil() {
   G.perfil = null; if (!G.user) return;
-  const p = must(await sb.from('perfis').select('papel,nome').eq('user_id', G.user.id).maybeSingle());
-  G.perfil = p ? p.papel : null; G.perfilNome = p?.nome;
+  const p = must(await sb.from('perfis').select('papeis,nome').eq('user_id', G.user.id).maybeSingle());
+  G.papeis = p?.papeis || []; G.perfil = G.papeis.length ? G.papeis.join(',') : null; G.perfilNome = p?.nome;
   try { G.asAluno = !!G.perfil && localStorage.getItem(MKEY) === 'aluno' } catch (e) { G.asAluno = false }
 }
 async function loadCand() {
@@ -190,13 +194,13 @@ async function loadEquipe() {
     const ids = G.mats.map(m => m.id);
     [G.freqs, G.notas] = ids.length ? await Promise.all([sb.from('frequencias').select('*').in('matricula_id', ids).then(must), sb.from('notas').select('*').in('matricula_id', ids).then(must)]) : [[], []];
   } catch (e) { G.mats = []; G.freqs = []; G.notas = [] }
-  G.souCoord = isCis() || (G.perfil === 'coordenador' || G.perfil === 'docente') && slot(G.docentes.coordenador).user_id === G.user.id;
-  G.minhasDisc = isCis() || G.souCoord ? DISC.map(d => d.c) : Object.entries(G.docentes.disc || {}).filter(([, v]) => [v.d1, v.d2].some(x => slot(x).user_id === G.user.id)).map(([k]) => k);
-  if (G.perfil === 'cis') {
+  G.souCoord = isCis() || tem('coordenador') && slot(G.docentes.coordenador).user_id === G.user.id;
+  G.minhasDisc = isCis() || G.souCoord ? DISC.map(d => d.c) : tem('docente') ? Object.entries(G.docentes.disc || {}).filter(([, v]) => [v.d1, v.d2].some(x => slot(x).user_id === G.user.id)).map(([k]) => k) : [];
+  if (isCis()) {
     const todos = must(await sb.from('candidatos').select('turma_id'));
     G.contagem = todos.reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
     try { G.instTodas = must(await sb.from('instituicoes').select('turma_id,nome')) } catch (e) { G.instTodas = [] }
-    G.equipe = must(await sb.from('perfis').select('*').order('papel').order('email'));
+    G.equipe = must(await sb.from('perfis').select('*').order('email'));
     const gab = must(await sb.from('gabarito').select('*'));
     G.gabPadrao = Object.fromEntries(gab.map(g => [g.chave, g.valor]));
     G.gabTurma = Object.fromEntries(must(await sb.from('gabarito_turma').select('chave,valor').eq('turma_id', tid)).map(g => [g.chave, g.valor]));
@@ -220,7 +224,7 @@ function head() {
   $('#turmaLine').innerHTML = staff() ? '' : t ? `<i class="fas fa-calendar-days"></i> ${esc(t.nome)}${t.local ? ' · ' + esc(t.local) : ''} · ${esc(t.forma)} · ${fmt(t.inicio)} a ${fmt(t.fim)} · ${t.vagas} vagas · inscrições até ${fmt(t.inscricoes_ate)} ${staff() ? '' : '<button type="button" class="linkbtn" id="trocar"><i class="fas fa-list"></i> Ver turmas abertas</button>'}` : 'Turmas abertas do CISCAD';
   const tr = $('#trocar'); if (tr) tr.onclick = () => { escolher(null) };
   $('#who').hidden = !G.user;
-  if (G.user) $('#whoTxt').innerHTML = `${esc(G.user.email)}${staff() ? ' · ' + (PAPEL_NOME[G.perfil] || '') : G.perfil ? ' · como aluno' : ''}${G.perfil ? ` <button type="button" class="btn ghost" id="modo"><i class="fas ${staff() ? 'fa-user-graduate' : 'fa-user-shield'}"></i> ${staff() ? 'Entrar como aluno' : (G.perfil === 'cis' ? 'Voltar à área da CIS/Sinesp' : 'Voltar à área da equipe')}</button>` : ''}`;
+  if (G.user) $('#whoTxt').innerHTML = `${esc(G.user.email)}${staff() ? ' · ' + papeisTxt(G.papeis) : G.perfil ? ' · como aluno' : ''}${G.perfil ? ` <button type="button" class="btn ghost" id="modo"><i class="fas ${staff() ? 'fa-user-graduate' : 'fa-user-shield'}"></i> ${staff() ? 'Entrar como aluno' : (isCis() ? 'Voltar à área da CIS/Sinesp' : 'Voltar à área da equipe')}</button>` : ''}`;
   const md = $('#modo'); if (md) md.onclick = () => trocarModo(!G.asAluno);
 }
 function authView() {
@@ -557,7 +561,7 @@ function validCPF(v) {
 }
 
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
-const isCis = () => G.perfil === 'cis';
+const isCis = () => tem('cis');
 const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'],
   ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados e matrícula', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
@@ -578,7 +582,7 @@ function abaInfo(k) {
 }
 function equipeView() {
   stopAll();
-  const abas = isCis() ? ABAS_CIS : G.perfil === 'avaliador' ? ABAS_AVAL : ABAS_EQ;
+  const abas = isCis() ? ABAS_CIS : [...(tem('avaliador') ? ABAS_AVAL : []), ...(tem('coordenador') || tem('docente') ? ABAS_EQ : [])];
   if (!abas.some(a => a[0] === G.aba)) G.aba = abas[0][0];
   const t = G.turma;
   const area = isCis() ? areaDe(G.aba) : null, geral = !!area?.geral;
@@ -779,7 +783,7 @@ const minOf = iso => { const [h, m] = hourOf(iso).split(':').map(Number); return
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const MES_N = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 function agendaCard() {
-  const aval = G.equipe.filter(p => p.papel === 'avaliador' || p.papel === 'cis');
+  const aval = G.equipe.filter(p => (p.papeis || []).some(r => r === 'avaliador' || r === 'cis'));
   const nomeAval = id => { const p = aval.find(x => x.user_id === id); return p ? (p.nome || p.email).split(' ')[0] : '' };
   const optAval = (v, vazio) => `<option value="">${vazio}</option>${aval.map(p => `<option value="${p.user_id}" ${v === p.user_id ? 'selected' : ''}>${esc(p.nome || p.email)}</option>`).join('')}`;
   const hoje = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
@@ -914,8 +918,6 @@ function bindEquipe(c) {
       const rows = [{ chave: 'a_natureza', valor: [$('#gNat').value] }, { chave: 'a_checks', valor: CHKS.map((_, i) => $(`[data-gchk="${i}"]`).checked ? 1 : 0) }, { chave: 'a_elementos', valor: el }];
       upd(async () => must(await sb.from('gabarito_turma').upsert(rows.map(r => ({ ...r, turma_id: G.turma.id })))), `Gabarito da parte A salvo para a ${G.turma.nome}.`);
     };
-    ($('#fP') || {}).onsubmit = e => { e.preventDefault(); upd(async () => must(await sb.rpc('definir_perfil', { p_email: $('#pEmail').value.trim(), p_papel: $('#pPapel').value, p_nome: $('#pNome').value.trim() || null })), 'Equipe atualizada.') };
-    $$('[data-rmperfil]').forEach(b => b.onclick = () => { if (!confirm('Remover ' + b.dataset.rmperfil + ' da equipe?')) return; upd(async () => must(await sb.rpc('definir_perfil', { p_email: b.dataset.rmperfil, p_papel: null })), 'Removido da equipe.') });
   }
   if (!c) return;
   if (isCis()) {
@@ -933,11 +935,12 @@ function bindEquipe(c) {
   $$('[data-j]').forEach(s => s.onchange = saveF);
 }
 /* usuários cadastrados (todas as contas da página) */
-const uTipo = u => u.papel ? PAPEL_NOME[u.papel] || u.papel : (u.inscricoes || []).length ? 'Candidato' : 'Sem inscrição';
+const uTipo = u => (u.papeis || []).length ? papeisTxt(u.papeis) : (u.inscricoes || []).length ? 'Candidato' : 'Sem inscrição';
+const uTem = (u, t) => t === 'Candidato' || t === 'Sem inscrição' ? uTipo(u) === t : PAPEIS_EQ.some(r => PAPEL_NOME[r] === t && (u.papeis || []).includes(r));
 const semAcento = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function usuariosFiltrados() {
   const f = G.uFiltro, q = semAcento(f.q.trim()), qd = f.q.replace(/\D/g, '');
-  return G.usuarios.filter(u => (!f.tipo || uTipo(u) === f.tipo) && (!f.pend || !u.confirmado_em) &&
+  return G.usuarios.filter(u => (!f.tipo || uTem(u, f.tipo)) && (!f.pend || !u.confirmado_em) &&
     (!q || semAcento([u.nome, u.email, u.instituicao, ...(u.inscricoes || []).map(i => i.turma)].join(' ')).includes(q) || (qd.length >= 3 && String(u.cpf || '').includes(qd))));
 }
 function usuariosLinhas() {
@@ -948,31 +951,33 @@ function usuariosLinhas() {
 <td>${(u.inscricoes || []).map(i => `<div class="uinsc"><button type="button" class="linkbtn" data-ir="${esc(i.turma_id)}" data-cand="${esc(i.candidato_id)}" title="Abrir na pré-qualificação">${esc(i.turma)}</button> ${pill(i.pre)}</div>`).join('') || '<span class="note">—</span>'}</td>
 <td><span class="note">Criada</span> ${esc(fmtDT(u.criado_em))}<br><span class="note">Último acesso</span> ${u.ultimo_acesso ? esc(fmtDT(u.ultimo_acesso)) : '<span class="note">nunca entrou</span>'}</td>
 <td>${u.confirmado_em ? pill('apto', 'Confirmado') : pill('pendencia', 'Não confirmado')}</td>
-<td>${u.user_id === G.user.id ? '<span class="note">você (CIS/Sinesp)</span>' : `<select data-perfil="${esc(u.user_id)}" aria-label="Perfil de ${esc(u.nome || u.email)}" style="min-width:130px">${[['', 'Não'], ['avaliador', 'Avaliador'], ['coordenador', 'Coordenador'], ['docente', 'Docente'], ['cis', 'CIS/Sinesp']].map(([v, l]) => `<option value="${v}" ${(u.papel || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</td></tr>`).join('')
+<td><div class="upapeis" role="group" aria-label="Papéis de ${esc(u.nome || u.email)}">${PAPEIS_EQ.map(r => { const trava = r === 'cis' && u.user_id === G.user.id; return `<label class="${trava ? 'trava' : ''}" ${trava ? 'title="Você não pode tirar o próprio papel de CIS/Sinesp"' : ''}><input type="checkbox" data-papel="${r}" data-uid="${esc(u.user_id)}" ${(u.papeis || []).includes(r) ? 'checked' : ''} ${trava ? 'disabled' : ''}> ${PAPEL_NOME[r]}</label>` }).join('')}</div></td></tr>`).join('')
     : '<tr><td colspan="6" class="note">Nenhum usuário com esses filtros.</td></tr>';
 }
 function usuariosCard() {
-  const U = G.usuarios, f = G.uFiltro, n = t => U.filter(u => uTipo(u) === t).length;
-  return `<section class="card"><h2>Usuários e equipe</h2><p class="lead">Todas as contas criadas na página, de todas as turmas: ${U.length} no total · ${n('Candidato')} candidatos · ${n('Sem inscrição')} sem inscrição · ${n('CIS/Sinesp') + n('Avaliador')} da equipe · ${U.filter(u => !u.confirmado_em).length} com e-mail não confirmado. Clique no nome da turma para abrir a inscrição na pré-qualificação.</p>
-<p class="note"><i class="fas fa-users-gear"></i> Na coluna <b>Equipe</b>, defina quem é avaliador, coordenador, docente ou da CIS/Sinesp. Quem é da equipe não se inscreve como candidato. O avaliador só vê as entrevistas dos horários atribuídos a ele; coordenador e docente só veem as turmas em que forem designados na aba Instrutores. Para incluir alguém, peça que a pessoa crie a conta na página: ela aparece aqui.</p>
+  const U = G.usuarios, f = G.uFiltro, n = t => U.filter(u => uTem(u, t)).length;
+  return `<section class="card"><h2>Usuários e equipe</h2><p class="lead">Todas as contas criadas na página, de todas as turmas: ${U.length} no total · ${n('Candidato')} candidatos · ${n('Sem inscrição')} sem inscrição · ${U.filter(u => (u.papeis || []).length).length} da equipe · ${U.filter(u => !u.confirmado_em).length} com e-mail não confirmado. Clique no nome da turma para abrir a inscrição na pré-qualificação.</p>
+<p class="note"><i class="fas fa-users-gear"></i> Na coluna <b>Papéis na equipe</b>, marque um ou mais papéis de cada pessoa: CIS/Sinesp, avaliador, coordenador e docente (a mesma pessoa pode acumular). Aluno não é papel: quem é matriculado numa turma vira aluno, e quem é da equipe vê a área do aluno pelo botão "Entrar como aluno". O avaliador só vê as entrevistas dos horários atribuídos a ele; coordenador e docente só veem as turmas em que forem designados na aba Instrutores. Para incluir alguém, peça que a pessoa crie a conta na página: ela aparece aqui.</p>
 <div class="row" style="align-items:end"><label style="flex:2 1 260px">Buscar<input type="search" id="uBusca" value="${esc(f.q)}" placeholder="Nome, e-mail, CPF, instituição ou turma"></label>
 <label style="flex:1 1 180px">Tipo<select id="uTipo">${['', 'Candidato', 'Sem inscrição', 'CIS/Sinesp', 'Avaliador', 'Coordenador', 'Docente'].map(t => `<option value="${t}" ${f.tipo === t ? 'selected' : ''}>${t || 'Todos'}</option>`).join('')}</select></label>
 <label class="checks" style="flex:1 1 200px"><input type="checkbox" id="uPend" ${f.pend ? 'checked' : ''}> Só e-mail não confirmado</label>
 <button type="button" class="btn ghost" id="uExp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>
 ${G.uErro ? `<p class="pill no">Não foi possível carregar os usuários: ${esc(G.uErro)}</p>` : ''}<p class="note" id="uConta"></p>
-<div class="scroll"><table><thead><tr><th>Usuário</th><th>Tipo</th><th>Inscrições e pré-qualificação</th><th>Conta</th><th>E-mail</th><th>Equipe</th></tr></thead><tbody id="uBody"></tbody></table></div></section>`;
+<div class="scroll"><table><thead><tr><th>Usuário</th><th>Tipo</th><th>Inscrições e pré-qualificação</th><th>Conta</th><th>E-mail</th><th>Papéis na equipe</th></tr></thead><tbody id="uBody"></tbody></table></div></section>`;
 }
 function bindUsuarios() {
   const body = $('#uBody'); if (!body) return;
   const pinta = () => {
     body.innerHTML = usuariosLinhas();
     $$('[data-ir]').forEach(b => b.onclick = async () => { G.aba = 'pre'; G.sel = b.dataset.cand; await escolher(b.dataset.ir) });
-    $$('[data-perfil]').forEach(sel => sel.onchange = async () => {
-      const u = G.usuarios.find(x => x.user_id === sel.dataset.perfil), papel = sel.value || null;
-      const nome = papel ? (PAPEL_NOME[papel] || papel).toLowerCase().replace('cis/sinesp', 'CIS/Sinesp') : null;
-      const aviso = papel ? ((u.inscricoes || []).length ? `${u.nome || u.email} tem inscrição como candidato. Como ${nome}, deixa de ver a área do candidato (pode voltar pelo botão "Entrar como aluno"). Continuar?` : `Tornar ${u.nome || u.email} ${nome}?`) : `Tirar ${u.nome || u.email} da equipe? A pessoa volta a ser candidata.`;
-      if (!confirm(aviso)) { sel.value = u.papel || ''; return }
-      try { await run(async () => must(await sb.rpc('definir_perfil', { p_email: u.email, p_papel: papel, p_nome: u.nome || null })), papel ? 'Equipe atualizada.' : 'Removido da equipe.') } catch (e) { sel.value = u.papel || ''; return }
+    $$('[data-papel]').forEach(cb => cb.onchange = async () => {
+      const u = G.usuarios.find(x => x.user_id === cb.dataset.uid);
+      const novos = PAPEIS_EQ.filter(r => r === cb.dataset.papel ? cb.checked : (u.papeis || []).includes(r)), quem = u.nome || u.email;
+      const aviso = !novos.length ? `Tirar ${quem} da equipe? A pessoa volta a ver só a área do candidato.`
+        : !(u.papeis || []).length && (u.inscricoes || []).length ? `${quem} tem inscrição como candidato. Na equipe, passa a ver a área da equipe (e a do candidato pelo botão "Entrar como aluno"). Continuar?`
+        : cb.checked ? `Dar a ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?` : `Tirar de ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?`;
+      if (!confirm(aviso)) { cb.checked = !cb.checked; return }
+      try { await run(async () => must(await sb.rpc('definir_perfil', { p_email: u.email, p_papeis: novos, p_nome: u.nome || null })), 'Papéis atualizados.') } catch (e) { cb.checked = !cb.checked; return }
       await loadEquipe(); render();
     });
   };
@@ -1052,28 +1057,36 @@ function bindQts() {
 /* instrutores da turma: dois docentes por disciplina (PPC), monitor e coordenador */
 function instrCard() {
   const D = G.docentes.disc || {}, carga = cargaQts(G.qts, diasUteis(G.turma.inicio, G.turma.fim).length);
-  const contas = (G.equipe || []).filter(p => ['cis', 'coordenador', 'docente'].includes(p.papel));
-  const vaga = (key, f, x, ph, rot) => { const v = slot(x); return `<div class="vaga"><input type="text" data-i="${key}" data-f="${f}" value="${esc(v.nome || '')}" placeholder="${ph}" aria-label="${esc(rot)}">
-<select data-iu="${key}" data-f="${f}" aria-label="Conta na página de ${esc(rot)}"><option value="">Sem acesso à página</option>${contas.map(p => `<option value="${p.user_id}" ${v.user_id === p.user_id ? 'selected' : ''}>${esc((p.nome || p.email) + ' · ' + (PAPEL_NOME[p.papel] || ''))}</option>`).join('')}</select></div>` };
-  return `<section class="card"><h2>Instrutores da ${esc(G.turma.nome)}</h2>
-<p class="lead">Coordenador do curso e docentes de cada componente, conforme o PPC (itens 8.2 e 11.1): a palestra de abertura é conduzida por um docente do curso, e cada disciplina tem dois docentes, um que conduz a aula e outro que acompanha a execução. O curso não prevê monitor. Os nomes entram na lista de presença de cada dia, conforme o QTS.</p>
-<p class="note"><i class="fas fa-key"></i> <b>Acesso à página:</b> ligue cada vaga à conta da pessoa para ela entrar como coordenador (lança frequência e todas as notas desta turma) ou docente (lança as notas da sua disciplina; os docentes da 07 lançam também a prova final). A conta precisa ter o perfil Coordenador ou Docente em Configurações gerais › Usuários e equipe${contas.length ? '' : ' — ainda não há nenhuma'}.</p>
-<form id="fInstr"><div class="vagacoord"><b>Coordenador do curso</b>${vaga('coord', 'c', G.docentes.coordenador, 'Posto/cargo e nome', 'Coordenador do curso')}</div>
+  const comPapel = r => (G.equipe || []).filter(p => (p.papeis || []).includes(r)).sort((a, b) => (a.nome || a.email).localeCompare(b.nome || b.email, 'pt-BR'));
+  const coords = comPapel('coordenador'), docs = comPapel('docente');
+  let semConta = 0;
+  const vaga = (key, f, x, contas, rot) => { const v = slot(x), achou = contas.find(p => p.user_id === v.user_id); if (v.nome && !achou) semConta++;
+    return `<div class="vaga"><select data-iu="${key}" data-f="${f}" aria-label="${esc(rot)}"><option value="">${contas.length ? 'Escolha' : 'Ninguém com esse papel'}</option>${contas.map(p => `<option value="${p.user_id}" ${v.user_id === p.user_id ? 'selected' : ''}>${esc(p.nome || p.email)}</option>`).join('')}</select>
+${v.nome && !achou ? `<span class="note aviso"><i class="fas fa-triangle-exclamation"></i> "${esc(v.nome)}" não está ligado a uma conta${v.user_id ? ' com esse papel' : ''}: escolha na lista</span>` : ''}
+<input type="text" data-i="${key}" data-f="${f}" value="${esc(achou ? v.nome || achou.nome || '' : '')}" placeholder="Nome na lista de presença" aria-label="Nome de ${esc(rot)} na lista de presença" ${achou ? '' : 'disabled'}></div>` };
+  const html = `<section class="card"><h2>Instrutores da ${esc(G.turma.nome)}</h2>
+<p class="lead">Coordenador do curso e docentes de cada componente nesta turma, conforme o PPC (itens 8.2 e 11.1): a palestra de abertura é conduzida por um docente do curso, e cada disciplina tem dois docentes, um que conduz a aula e outro que acompanha a execução. O curso não prevê monitor.</p>
+<p class="note"><i class="fas fa-key"></i> Escolha cada pessoa entre as contas da página que têm o papel <b>Coordenador</b> ou <b>Docente</b> (Configurações gerais › Usuários e equipe). É assim que a página sabe quem coordena esta turma e quem é docente de cada disciplina: o docente lança só as notas da disciplina em que está aqui, e os docentes da 07 lançam também a prova final. O nome ao lado é o que sai na lista de presença (ex.: "Maj BM Fulano de Tal").</p>
+${coords.length && docs.length ? '' : `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> ${!coords.length ? 'Nenhuma conta tem o papel de Coordenador. ' : ''}${!docs.length ? 'Nenhuma conta tem o papel de Docente. ' : ''}Dê o papel em Configurações gerais › Usuários e equipe.</p>`}
+<form id="fInstr"><div class="vagacoord"><b>Coordenador do curso</b>${vaga('coord', 'c', G.docentes.coordenador, coords, 'Coordenador do curso')}</div>
 <div class="scroll" style="margin-top:12px"><table class="instr"><thead><tr><th>Componente</th><th class="n">Carga</th><th>Docente 1</th><th>Docente 2</th></tr></thead><tbody>
 ${DISC.map(d => { const x = D[d.c] || {}; return `<tr><td><b>${esc(discNome(d.c))}</b>${carga[d.c] ? '' : '<br><span class="note">não está no QTS</span>'}</td><td class="n">${carga[d.c]} h</td>
-<td>${vaga(d.c, 'd1', x.d1, d.doc === 1 ? 'Palestrante' : 'Nome', d.doc === 1 ? 'Palestrante' : 'Docente 1 de ' + d.n)}</td>
-<td>${d.doc === 1 ? '<span class="note">Um docente só</span>' : vaga(d.c, 'd2', x.d2, 'Nome', 'Docente 2 de ' + d.n)}</td></tr>` }).join('')}
+<td>${vaga(d.c, 'd1', x.d1, docs, d.doc === 1 ? 'Palestrante' : 'Docente 1 de ' + d.n)}</td>
+<td>${d.doc === 1 ? '<span class="note">Um docente só</span>' : vaga(d.c, 'd2', x.d2, docs, 'Docente 2 de ' + d.n)}</td></tr>` }).join('')}
 </tbody></table></div>
-<div class="row"><button class="btn red"><i class="fas fa-floppy-disk"></i> Salvar instrutores</button><span class="note">Use o nome como deve sair na lista de presença (ex.: "Maj BM Fulano de Tal").</span></div></form></section>`;
+<div class="row"><button class="btn red"><i class="fas fa-floppy-disk"></i> Salvar instrutores</button></div></form></section>`;
+  return semConta ? html.replace('<form id="fInstr">', `<p class="warnbox amber"><i class="fas fa-link-slash"></i> ${semConta} vaga(s) têm só o nome digitado, sem conta. Essas pessoas não acessam a página nem lançam notas: escolha cada uma na lista e salve.</p><form id="fInstr">`) : html;
 }
 function bindInstr() {
   const f = $('#fInstr'); if (!f) return;
-  // ao escolher a conta, o nome vazio é preenchido com o nome do perfil
-  $$('[data-iu]').forEach(sel => sel.onchange = () => { const inp = $(`[data-i="${sel.dataset.iu}"][data-f="${sel.dataset.f}"]`), p = (G.equipe || []).find(x => x.user_id === sel.value); if (p && !inp.value.trim()) inp.value = p.nome || p.email });
+  // escolhida a conta, o nome da lista vem do perfil (e pode ser ajustado)
+  $$('[data-iu]').forEach(sel => sel.onchange = () => { const inp = $(`[data-i="${sel.dataset.iu}"][data-f="${sel.dataset.f}"]`), p = (G.equipe || []).find(x => x.user_id === sel.value);
+    inp.disabled = !p; inp.value = p ? (p.nome || p.email) : ''; sel.parentNode.querySelector('.aviso')?.remove() });
   f.onsubmit = async e => {
     e.preventDefault();
-    const val = (k, fld) => { const nome = $(`[data-i="${k}"][data-f="${fld}"]`)?.value.trim() || '', uid = $(`[data-iu="${k}"][data-f="${fld}"]`)?.value || ''; return nome || uid ? (uid ? { nome, user_id: uid } : { nome }) : null };
+    const val = (k, fld) => { const uid = $(`[data-iu="${k}"][data-f="${fld}"]`)?.value || ''; if (!uid) return null; const p = (G.equipe || []).find(x => x.user_id === uid); return { nome: $(`[data-i="${k}"][data-f="${fld}"]`).value.trim() || p?.nome || p?.email || '', user_id: uid } };
     const disc = {}; DISC.forEach(d => ['d1', 'd2'].forEach(fld => { const v = val(d.c, fld); if (v) (disc[d.c] = disc[d.c] || {})[fld] = v }));
+    for (const d of DISC) { const x = disc[d.c] || {}; if (x.d1 && x.d2 && x.d1.user_id === x.d2.user_id) return toast(`${discNome(d.c)}: os dois docentes são a mesma pessoa.`, true) }
     try { await run(async () => must(await sb.from('turma_curso').upsert({ turma_id: G.turma.id, docentes: { coordenador: val('coord', 'c') || '', disc }, atualizado_em: new Date().toISOString() })), 'Instrutores salvos.') } catch (err) { return }
     await reload();
   };
@@ -1148,6 +1161,10 @@ async function exportar() {
 const diasTurma = () => diasUteis(G.turma.inicio, G.turma.fim);
 const cursoEncerrado = () => new Date().toISOString().slice(0, 10) > G.turma.fim;
 const freqReprova = r => r.reprovado && cursoEncerrado();
+// opções de presença por turno (PPC 15.3: atraso acima de 15 min ou ausência é falta; 16.1: atraso de até 15 min é conduta leve)
+const FREQ_OPC = [['P', 'Presente', 'Presente o turno todo'], ['A', 'Atraso até 15 min', 'Conta presença; atraso de até 15 minutos é conduta leve (PPC 16.1)'], ['FP', 'Falta parcial', 'Perdeu só algumas horas-aula do turno (atraso acima de 15 min, saída antecipada ou ausência no meio)'], ['F', 'Falta no turno', 'Faltou o turno inteiro']];
+const stDe = f => f.status === 'F' && f.horas && f.horas.length ? 'FP' : f.status || '';
+const rotFalta = (t, f) => { const p = aulasPerdidas(t, f); return stDe(f) === 'FP' ? `Falta parcial: ${p.length} h (${p.map(a => a.i + '–' + a.f).join(', ')})` : 'Falta no turno' };
 const rotTurno = t => `${DIAS_SEM[new Date(t.iso + 'T12:00:00Z').getUTCDay()]} ${fmt(t.iso)} · ${t.turno}`;
 // QTS só para leitura (coordenador, docente e aluno)
 function qtsTabela(qts, dias) {
@@ -1177,7 +1194,8 @@ ${A.length ? '' : semAlunos()}
 <h3>${esc(rotTurno(t))} <span class="note">· ${h} h-a: ${Object.entries(t.horas).map(([d, n]) => `${esc(d === 'P' ? 'Palestra' : 'Disc. ' + d)} (${n} h)`).join(', ')}</span></h3>
 ${A.length ? `<form id="fFreq"><div class="scroll"><table class="freq"><thead><tr><th>Aluno</th><th>Presença</th><th>Falta justificada</th><th>Justificativa do aluno</th><th>Observação</th></tr></thead><tbody>
 ${A.map(({ m, c }) => { const f = reg(m.id), off = !pode || m.situacao !== 'ativa' ? 'disabled' : ''; return `<tr class="${m.situacao !== 'ativa' ? 'deslig' : ''}"><td><b>${esc(c.nome)}</b><br><span class="note">${esc(c.inst)}${m.situacao !== 'ativa' ? ' · desligado' : ''}</span></td>
-<td class="pf"><div class="chips">${[['P', 'Presente'], ['F', 'Falta']].map(([v, l]) => `<label class="chip mini"><input type="radio" name="st_${m.id}" value="${v}" ${f.status === v ? 'checked' : ''} ${off}><span>${l}</span></label>`).join('')}</div></td>
+<td class="pf"><div class="chips">${FREQ_OPC.map(([v, l, tt]) => `<label class="chip mini" title="${tt}"><input type="radio" name="st_${m.id}" value="${v}" data-stm="${m.id}" ${stDe(f) === v ? 'checked' : ''} ${off}><span>${l}</span></label>`).join('')}</div>
+<div class="horas" data-hrs="${m.id}" ${stDe(f) === 'FP' ? '' : 'hidden'}><span class="note">Horas-aula perdidas:</span> ${t.aulas.map(a => `<label><input type="checkbox" data-hm="${m.id}" value="${a.i}" ${stDe(f) === 'FP' && f.horas.includes(a.i) ? 'checked' : ''} ${off}> ${esc(a.i)}–${esc(a.f)} <span class="note">${esc(a.d === 'P' ? 'Palestra' : 'Disc. ' + a.d)}</span></label>`).join('')}</div></td>
 <td><label><input type="checkbox" data-fj="${m.id}" ${f.justificada ? 'checked' : ''} ${off}> justificada</label></td>
 <td>${f.doc_caminho ? `<a href="#" data-fdoc="${esc(f.doc_caminho)}"><i class="fas fa-paperclip"></i> ${esc(f.doc_nome || 'documento')}</a><br><span class="note">${fmtDT(f.doc_em)}</span>` : '<span class="note">–</span>'}</td>
 <td><input type="text" data-fo="${m.id}" value="${esc(f.obs || '')}" ${off} aria-label="Observação de ${esc(c.nome)}"></td></tr>` }).join('')}
@@ -1191,14 +1209,24 @@ function bindFreq() {
   $$('[data-ft]').forEach(b => b.onclick = () => { G.freqTurno = b.dataset.ft; render() });
   $$('[data-fdoc]').forEach(a => a.onclick = async e => { e.preventDefault(); try { const d = await run(async () => must(await sb.storage.from('documentos').createSignedUrl(a.dataset.fdoc, 300))); window.open(d.signedUrl, '_blank', 'noopener') } catch (err) { } });
   const f = $('#fFreq'); if (!f || !podeFreq()) return;
+  $$('[data-stm]').forEach(r => r.onchange = () => { const box = $(`[data-hrs="${r.dataset.stm}"]`); if (box) box.hidden = r.value !== 'FP' });
   const tb = $('#fTodos'); if (tb) tb.onclick = () => $$('#fFreq input[type=radio][value=P]:not(:disabled)').forEach(r => { if (!f.querySelector(`input[name="${r.name}"]:checked`)) r.checked = true });
   f.onsubmit = async e => {
     e.preventDefault();
     const t = turnosComAula(G.qts, diasTurma()).find(x => x.iso + x.turno === G.freqTurno);
-    const rows = alunosTurma().filter(x => x.m.situacao === 'ativa').map(({ m }) => ({ matricula_id: m.id, data: t.iso, turno: t.turno, status: f.querySelector(`input[name="st_${m.id}"]:checked`)?.value || null,
-      justificada: !!$(`[data-fj="${m.id}"]`)?.checked, obs: $(`[data-fo="${m.id}"]`)?.value.trim() || null, por: G.user.id, em: new Date().toISOString() }));
-    const ruim = rows.filter(r => r.justificada && r.status !== 'F').length;
-    if (ruim) return toast('Só marque "justificada" em quem teve falta.', true);
+    const rows = [];
+    for (const { m, c } of alunosTurma().filter(x => x.m.situacao === 'ativa')) {
+      const st = f.querySelector(`input[name="st_${m.id}"]:checked`)?.value || null;
+      let horas = null;
+      if (st === 'FP') {
+        horas = $$(`[data-hm="${m.id}"]:checked`).map(x => x.value);
+        if (!horas.length) return toast(`${c.nome}: marque as horas-aula perdidas na falta parcial.`, true);
+        if (horas.length === t.aulas.length) horas = null;   // todas as horas = falta no turno
+      }
+      const just = !!$(`[data-fj="${m.id}"]`)?.checked;
+      if (just && !['F', 'FP'].includes(st)) return toast(`${c.nome}: só marque "justificada" em quem teve falta.`, true);
+      rows.push({ matricula_id: m.id, data: t.iso, turno: t.turno, status: st === 'FP' ? 'F' : st, horas, justificada: just, obs: $(`[data-fo="${m.id}"]`)?.value.trim() || null, por: G.user.id, em: new Date().toISOString() });
+    }
     try { await run(async () => must(await sb.from('frequencias').upsert(rows, { onConflict: 'matricula_id,data,turno' })), 'Frequência salva.') } catch (err) { return }
     await reload();
   };
@@ -1273,10 +1301,10 @@ ${M.situacao === 'ativa' && fr.reprovado && !cursoEncerrado() ? `<p class="warnb
 ${M.situacao !== 'ativa' ? `<p class="warnbox"><i class="fas fa-user-slash"></i> Matrícula encerrada (desligamento)${M.desligamento ? ': ' + esc(M.desligamento) : ''}.</p>` : ''}
 <div class="placar"><div><span>Situação</span><b>${esc(s.t)}</b></div><div><span>Pontos</span><b>${s.total == null ? '–' : fmtPts(s.total)} <small>de 100</small></b></div><div><span>Faltas</span><b>${fr.horasFalta} h <small>limite ${fr.limTotal} h</small></b></div></div>
 <h3>Quadro de aulas (QTS)</h3>${qtsTabela(G.qts, dias)}
-<h3>Frequência</h3><p class="note">Faltou? Envie o documento que justifica a falta (atestado, ofício etc.) no turno correspondente. Quem decide se a falta é justificada é a coordenação do curso. Falta não justificada reprova (PPC 15.3).</p>
+<h3>Frequência</h3><p class="note">Atraso acima de 15 minutos, saída antecipada ou ausência contam falta nas horas-aula perdidas (PPC 15.3). Faltou? Envie o documento que justifica a falta (atestado, ofício etc.) no turno correspondente. Quem decide se a falta é justificada é a coordenação do curso. Falta não justificada reprova (PPC 15.3).</p>
 <div class="scroll"><table><thead><tr><th>Turno</th><th>Presença</th><th>Justificativa</th></tr></thead><tbody>
-${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><td>${f.status === 'P' ? pill('apto', 'Presente') : f.status === 'F' ? pill(f.justificada ? 'wait' : 'inapto', f.justificada ? 'Falta justificada' : 'Falta') : `<span class="note">${t.iso > hoje ? 'Ainda não ocorreu' : 'Não lançada'}</span>`}${f.obs ? `<br><span class="note">${esc(f.obs)}</span>` : ''}</td>
-<td>${f.doc_nome ? `<span class="note"><i class="fas fa-paperclip"></i> ${esc(f.doc_nome)} · ${fmtDT(f.doc_em)}</span> ` : ''}${M.situacao === 'ativa' && t.iso <= hoje && f.status !== 'P' ? `<label class="btn ghost mini"><i class="fas fa-upload"></i> ${f.doc_nome ? 'Trocar' : 'Enviar'} documento<input type="file" hidden data-jus="${t.iso}|${t.turno}" accept=".pdf,.jpg,.jpeg,.png"></label>` : ''}</td></tr>` }).join('')}
+${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><td>${f.status === 'P' ? pill('apto', 'Presente') : f.status === 'A' ? pill('apto', 'Presente (atraso até 15 min)') : f.status === 'F' ? pill(f.justificada ? 'wait' : 'inapto', rotFalta(t, f) + (f.justificada ? ' · justificada' : '')) : `<span class="note">${t.iso > hoje ? 'Ainda não ocorreu' : 'Não lançada'}</span>`}${f.obs ? `<br><span class="note">${esc(f.obs)}</span>` : ''}</td>
+<td>${f.doc_nome ? `<span class="note"><i class="fas fa-paperclip"></i> ${esc(f.doc_nome)} · ${fmtDT(f.doc_em)}</span> ` : ''}${M.situacao === 'ativa' && t.iso <= hoje && !['P', 'A'].includes(f.status) ? `<label class="btn ghost mini"><i class="fas fa-upload"></i> ${f.doc_nome ? 'Trocar' : 'Enviar'} documento<input type="file" hidden data-jus="${t.iso}|${t.turno}" accept=".pdf,.jpg,.jpeg,.png"></label>` : ''}</td></tr>` }).join('')}
 </tbody></table></div>
 <h3>Notas</h3><div class="scroll"><table><thead><tr><th>Componente</th><th class="n">Pontos</th><th class="n">Máximo</th></tr></thead><tbody>
 ${COMP.filter(c => c.k !== 'rec' || notas.rec != null || s.k === 'rec').map(c => `<tr><td>${esc(c.t)} <span class="note">· ${esc(c.n)}</span></td><td class="n ${notas[c.k] != null && c.k !== 'rec' && notas[c.k] < c.max * 0.5 ? 'baixo' : ''}">${fmtPts(notas[c.k])}</td><td class="n">${c.max}</td></tr>`).join('')}
