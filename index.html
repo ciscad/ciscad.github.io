@@ -6,24 +6,27 @@
 <title>Processo seletivo CISCAD</title>
 <meta name="description" content="Processo seletivo do Curso de Implantação e Sustentação do Sinesp CAD (CISCAD): inscrição, documentos, teste prático, entrevista e resultado.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header class="band top">
   <div class="wrap">
-    <div>
-      <h1>Processo seletivo CISCAD</h1>
-      <div class="meta" id="turmaLine">Carregando a turma…</div>
-      <div class="sample">Curso de Implantação e Sustentação do Sinesp CAD · CIS/CGSINESP/DGI/Senasp</div>
+    <div class="marca">
+      <span class="selo" aria-hidden="true"><i class="fas fa-tower-broadcast"></i></span>
+      <div>
+        <div class="sigla">CISCAD <small>Curso de Implantação e Sustentação do Sinesp CAD</small></div>
+        <h1>Processo seletivo</h1>
+        <div class="meta" id="turmaLine">Carregando a turma…</div>
+      </div>
     </div>
     <div class="who" id="who" hidden><span id="whoTxt"></span> <button type="button" class="btn ghost" id="sair"><i class="fas fa-right-from-bracket"></i> Sair</button></div>
   </div>
 </header>
 <main class="band"><div class="wrap" id="app"><section class="card"><p class="lead">Carregando…</p></section></div></main>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<footer class="band foot"><div class="wrap note">Os dados informados são usados só para a seleção do CISCAD, pela CIS/Sinesp. Dúvidas: fale com a CIS/Sinesp pelo e-mail informado no ofício de abertura da turma.</div></footer>
+<footer class="band foot"><div class="wrap"><div class="orgs">CIS/CGSINESP/DGI · Secretaria Nacional de Segurança Pública · Ministério da Justiça e Segurança Pública</div><div class="note">Os dados informados são usados só para a seleção do CISCAD, pela CIS/Sinesp. Dúvidas: fale com a CIS/Sinesp pelo e-mail informado no ofício de abertura da turma.</div></div></footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script type="module" src="js/app.js"></script>
 </body>

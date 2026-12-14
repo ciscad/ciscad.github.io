@@ -207,6 +207,7 @@ function authView() {
   $('#app').innerHTML = `<section class="card auth"><h2>${tab === 'nova' ? 'Nova senha' : 'Acesse a página'}</h2>
 <p class="lead">${tab === 'nova' ? 'Digite a nova senha da sua conta.' : 'Use o seu e-mail institucional. Candidatos e equipe da CIS/Sinesp entram pelo mesmo lugar.'}</p>
 ${tab !== 'nova' ? '<p><button type="button" class="linkbtn" id="voltaT" style="padding:0"><i class="fas fa-arrow-left"></i> Ver turmas abertas</button></p>' : ''}
+<p class="warnbox amber avisoconta"><i class="fas fa-key"></i> Esta conta é só da página do processo seletivo do CISCAD. <b>Não use a senha do Sinesp Segurança nem a do gov.br</b>: ${tab === 'entrar' ? 'entre com a senha que você criou aqui.' : 'crie uma senha própria para esta página.'}</p>
 ${G.turma && tab !== 'nova' ? `<p class="note">Turma escolhida: <b>${esc(G.turma.nome)}</b>. Na primeira vez, clique em "Criar conta".</p>` : ''}
 ${tab === 'nova' ? '' : `<div class="tabs seg" role="group" aria-label="Acesso">${[['entrar', 'Entrar'], ['criar', 'Criar conta'], ['esqueci', 'Esqueci a senha']].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join('')}</div>`}
 <form id="fAuth" class="grid" style="grid-template-columns:1fr">

@@ -1,15 +1,16 @@
 /* VOICE work: a selection desk run by the Sinesp CAD support team
    IDEA the operator console of a dispatch centre: a status strip, queues, a map, a ticket form
    PICTURE the step strip for the candidate; the candidates queue for the team; the test map
-   COLOUR steel panel, black ink, white ground, alarm red for what needs action, green only for apto
-   TYPE Inter Tight 600 titles + Inter text
+   COLOUR identidade inspirada no Sinesp (Ambiente de Treinamento): azul-marinho e azul-petróleo, fundo em degradê azul,
+          cartões brancos, laranja nos destaques e no que pede ação, verde para apto. Sem o símbolo do Sinesp (ver "IDENTIDADE" no fim)
+   TYPE Titillium Web (a fonte do Sinesp)
    LAYOUT top band with turma and role switch; one working column up to 1100px; stacks under 600px */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#16191c);--ink:light-dark(#111,#eceff1);--steel:light-dark(#d5dbe0,#262b30);--panel:light-dark(#f2f4f6,#1e2226);--line:light-dark(#c3cad1,#39414a);--mute:light-dark(#4d5761,#a6b0ba);--red:#e8251a;--ok:light-dark(#127a3a,#4cc27a);--warn:light-dark(#a35a00,#f0a640)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Titillium Web",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Titillium Web",sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
 .band{padding:clamp(20px,3vw,36px) max(4vw,16px)}
 .wrap{max-width:1100px;margin:0 auto}
 button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
@@ -24,7 +25,7 @@ button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:24px}
 .steps button{border:0;border-top:5px solid var(--line);background:var(--panel);padding:10px 12px;text-align:left;cursor:pointer;min-height:64px}
-.steps button b{display:block;font-family:"Inter Tight",sans-serif;font-size:17px}
+.steps button b{display:block;font-family:"Titillium Web",sans-serif;font-size:17px}
 .steps button span{font-size:13px;color:var(--mute)}
 .steps button.done{border-top-color:var(--ok)}
 .steps button.todo{border-top-color:var(--red)}
@@ -78,7 +79,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .req small{display:block;color:var(--mute);font-size:13px}
 .note{font-size:14px;color:var(--mute)}
 @media(max-width:600px){.grid{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(5,minmax(0,1fr))}.steps button{padding:8px 6px}.steps button span{display:none}.steps button b{font-size:14px}.req{grid-template-columns:minmax(0,1fr)}}
-.timer{font-family:"Inter Tight",sans-serif;font-size:32px;font-variant-numeric:tabular-nums}
+.timer{font-family:"Titillium Web",sans-serif;font-size:32px;font-variant-numeric:tabular-nums}
 .timer.hot{color:var(--red)}
 .mapbox{position:relative;width:100%;aspect-ratio:3/2;background:light-dark(#f7f8f4,#1b1f1c);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .mapbox svg{position:absolute;inset:0;width:100%;height:100%}
@@ -86,7 +87,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .big{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);border-radius:10px;padding:14px 20px;margin:0 0 12px;display:grid;gap:10px}
 .big .bwrap{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
 .big .bl{font-size:16px;font-weight:600;min-width:10em}
-.big .bt{font:700 clamp(48px,8vw,72px)/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.big .bt{font:700 clamp(48px,8vw,72px)/1 "Titillium Web",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .big .bs{font-size:15px;opacity:.75}
 .big .bbar{height:8px;background:color-mix(in srgb,var(--bg) 25%,transparent);border-radius:4px;overflow:hidden}.big .bbar i{display:block;height:100%;width:0;background:var(--bg);transition:width .25s linear}
 .big.hot{background:var(--red);color:#fff}.big.hot .bbar i{background:#fff}
@@ -175,7 +176,7 @@ select.mini,input.mini{min-height:34px;padding:4px 6px;margin:0;font-size:14px}
 .placar{display:grid;grid-template-columns:minmax(220px,1.4fr) repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 14px}
 .placar>div{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
 .placar span{font-size:14px;color:var(--mute);font-weight:600}
-.placar b{font-family:"Inter Tight",sans-serif;font-size:26px;line-height:1.15}
+.placar b{font-family:"Titillium Web",sans-serif;font-size:26px;line-height:1.15}
 .placar b small{font-size:15px;color:var(--mute);font-weight:500}
 .placar em{font-style:normal;font-size:13px;color:var(--mute)}
 .placar .ptot{border-width:2px;border-color:var(--ink)}
@@ -194,7 +195,7 @@ ul.enc i{width:18px}
 
 /* área da CIS: Turmas x Configurações gerais */
 .areas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;margin-bottom:14px;border:2px solid var(--ink);border-radius:10px;overflow:hidden}
-.areas button{border:0;background:var(--panel);padding:12px 16px;text-align:left;cursor:pointer;font-family:"Inter Tight",sans-serif;font-size:18px;font-weight:700;color:var(--ink);display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.areas button{border:0;background:var(--panel);padding:12px 16px;text-align:left;cursor:pointer;font-family:"Titillium Web",sans-serif;font-size:18px;font-weight:700;color:var(--ink);display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .areas button+button{border-left:2px solid var(--ink)}
 .areas button i{margin-right:4px}
 .areas button small{font-family:inherit;font-size:13px;font-weight:500;color:var(--mute)}
@@ -222,3 +223,68 @@ table.qts td.qx{width:1%}
 table.qts td.qP{background:#eef2f7}table.qts td.q01{background:#e8f1fb}table.qts td.q02{background:#e9f6ee}table.qts td.q03{background:#fdf1e3}
 table.qts td.q04{background:#f3ecfa}table.qts td.q05{background:#fbe9ec}table.qts td.q06{background:#e6f6f6}table.qts td.q07{background:#f6f3e1}
 table.instr input{min-height:36px;padding:4px 8px;margin:0}
+
+/* =====================================================================
+   IDENTIDADE – inspirada no Sinesp / Ambiente de Treinamento
+   Paleta tirada da página do Sinesp: azul-marinho #0C326F, azul-petróleo #16597B,
+   laranja #F47920, verde da marca e cinza-azulado #76868E; fonte Titillium Web.
+   Não usa o símbolo do Sinesp: a página pede e-mail e senha fora do domínio
+   do governo e não pode ser confundida com o login do Sinesp.
+   ===================================================================== */
+:root,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#14263a;--steel:#e6eef5;--panel:#fff;--line:#c9d5df;--mute:#55666f;
+  --red:#c62828;--ok:#1f8a4c;--warn:#b25d00;--navy:#0c326f;--azul:#16597b;--laranja:#f47920;--verde:#2e9a4f;--cinza:#76868e}
+body{background:linear-gradient(180deg,#eef4f9 0,#dbe8f2 260px,#a9c6dc 70%,#3c7aa3 100%) fixed;color:var(--ink)}
+h1,h2,h3{letter-spacing:0}
+/* topo branco, como o do Sinesp, com a marca do CISCAD */
+.top{background:#fff;border-top:4px solid var(--navy);border-bottom:3px solid var(--verde);box-shadow:0 2px 10px rgba(12,50,111,.12);padding-top:18px;padding-bottom:18px}
+.top .wrap{align-items:center}
+.marca{display:flex;gap:14px;align-items:center}
+.selo{flex:none;width:58px;height:58px;border-radius:50%;background:linear-gradient(145deg,#3fae5b,#1f7d3f);color:#fff;display:grid;place-items:center;font-size:26px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.15)}
+.sigla{font:700 26px/1 "Titillium Web",sans-serif;color:var(--verde);letter-spacing:.02em}
+.sigla small{display:block;font-size:12.5px;font-weight:600;color:var(--cinza);letter-spacing:0;margin-top:3px}
+.top h1{font-size:clamp(20px,2.4vw,26px);color:var(--navy);font-weight:600;margin-top:4px}
+.meta{color:var(--azul);margin-top:2px;font-size:15px}
+.who{color:var(--cinza)}
+@media(max-width:600px){.selo{width:46px;height:46px;font-size:20px}.sigla{font-size:22px}}
+/* cartões brancos com sombra suave, como os do Sinesp */
+.card{background:#fff;border:0;border-radius:12px;box-shadow:0 4px 16px rgba(12,50,111,.13)}
+.card h2{color:var(--navy);font-weight:700}
+.card h3{color:var(--azul);font-weight:700;text-transform:uppercase;font-size:15px;letter-spacing:.03em}
+.lead{color:var(--mute)}
+/* botões: azul-marinho no principal, laranja no que pede ação */
+.btn{background:var(--navy);border-color:var(--navy);color:#fff;border-radius:6px}
+.btn.ghost{background:#fff;color:var(--navy);border-color:var(--navy)}
+.btn.ghost:hover{background:var(--steel)}
+.btn.red{background:var(--laranja);border-color:var(--laranja);color:#fff}
+.btn.red:hover,.btn:not(.ghost):not(.red):hover{filter:brightness(1.08)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline-color:var(--laranja)}
+input[type=text],input[type=email],input[type=number],input[type=date],input[type=password],input[type=search],select,textarea{border-color:#b7c5d1;background:#fff}
+/* etapas e áreas */
+.steps button{background:#fff;border-top-color:#c9d5df;box-shadow:0 2px 8px rgba(12,50,111,.08)}
+.steps button.todo{border-top-color:var(--laranja)}
+.steps button.done{border-top-color:var(--verde)}
+.steps button b{color:var(--navy)}
+.steps button[aria-current=true]{background:var(--steel);outline:2px solid var(--navy)}
+.turmasel .steps button{box-shadow:none;background:var(--steel)}.turmasel .steps button[aria-current=true]{background:#fff}
+.areas{border-color:var(--navy);background:#fff;box-shadow:0 4px 16px rgba(12,50,111,.13)}
+.areas button{color:var(--navy)}.areas button+button{border-left-color:var(--navy)}
+.areas button[aria-current=true]{background:var(--navy);color:#fff}
+.seg{border-color:var(--navy)}.seg button[aria-current],.seg button[aria-pressed=true]{background:var(--navy);color:#fff}
+/* tabelas: cabeçalho azul claro, texto azul-petróleo */
+th{color:var(--azul)}
+.sec h3 i{color:var(--verde)}
+.pill.no{color:var(--red)}.pill.wait{color:var(--laranja)}
+.timer.hot,.big.hot{color:#fff}.timer.hot{color:var(--laranja)}
+.big{background:var(--navy)}.big.hot{background:var(--laranja)}
+#toast{background:var(--navy)}
+/* rodapé cinza, como o do Sinesp */
+.foot{background:#e4e9ee;border-top:1px solid #c9d2da;color:var(--cinza)}
+.foot .orgs{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:#5d6c74;margin-bottom:4px}
+.avisoconta{margin:0 0 12px}
+/* rodapé sempre no fim da tela; linha selecionada em azul claro */
+body{min-height:100vh;display:flex;flex-direction:column}
+body>main{flex:1}
+tr.sel td,tr.sel{background:#dcebf6!important}
+tr.click:hover td{background:#eef5fb}
+.seg button[aria-pressed=true]{background:var(--navy)!important;color:#fff!important}
+.cad .tc small i{font-size:inherit;color:inherit}

@@ -32,6 +32,10 @@
   - `assets/chamado.mp3`: áudio padrão da parte A, 41 s, gerado no ElevenLabs. É público; a CIS pode enviar outro pelo painel, e esse fica no bucket privado `audios`.
   - `assets/Modelo_Oficio_Indicacao_CISCAD_v3.docx`.
 
+## Identidade visual
+- Inspirada no Sinesp / Ambiente de Treinamento: fonte Titillium Web; azul-marinho `#0C326F`, azul-petróleo `#16597B`, laranja `#F47920` (ação), verde (marca e apto), cinza-azulado `#76868E`; topo branco, fundo em degradê azul, cartões brancos com sombra, rodapé cinza. Fica no bloco "IDENTIDADE" no fim do `css/app.css`.
+- A marca é do CISCAD (selo verde com ícone e a sigla). **Não usar o símbolo do Sinesp**: a página pede e-mail e senha fora do domínio do governo e não pode ser confundida com o login do Sinesp. A tela de login avisa para não usar a senha do Sinesp Segurança nem a do gov.br.
+
 ## Regras de segurança, que não devem ser quebradas
 - **Escrita do candidato:** o candidato só grava por funções RPC `security definer`, que recebem `p_turma`:
   - `salvar_inscricao(p)`, com `turma_id` dentro de `p`;
