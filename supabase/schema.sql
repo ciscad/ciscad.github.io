@@ -563,7 +563,9 @@ create or replace view public.resumo_candidatos with (security_invoker = true) a
 select c.turma_id, c.id, c.nome, c.cpf, c.email, c.telefone, c.instituicao, c.unidade, c.municipio, c.cargo,
        array_to_string(c.papeis, '; ') as papeis, c.chefia, c.disponibilidade,
        t.a_auto, t.a_elementos, t.a_desconto,
-       case when t.a_elementos is null then null
+       case when t.a_elementos is null
+              or array_length(t.a_elementos,1) is distinct from (select jsonb_array_length(valor) from gabarito where chave = 'a_elementos')
+            then null  -- sem correção, ou corrigida com um gabarito de outro tamanho
             else greatest(0, round((select count(*) from unnest(t.a_elementos) x where x = 1) * 30.0 / greatest(array_length(t.a_elementos,1),1), 1) + coalesce(t.a_auto,0) - t.a_desconto) end as parte_a,
        t.b_pontos as parte_b, t.c_pontos as parte_c,
        c.pre_status, c.pre_motivo,
