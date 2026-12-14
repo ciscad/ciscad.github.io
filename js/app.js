@@ -607,13 +607,62 @@ function segundaChance(c) {
   return `${hist}<div class="warnbox amber" style="margin-top:12px"><p style="margin:0 0 8px"><i class="fas fa-rotate-right"></i> <b>Segunda chance.</b> ${porque} A CIS/Sinesp pode liberar uma nova tentativa: o teste volta ao início (as três partes) e a pré-qualificação volta para "Aguardando". A tentativa atual fica guardada no histórico. Avise o candidato. Para o candidato, a página informa que nova tentativa só sai mediante recurso formal à Senasp.</p>
 <div class="row" style="margin:0;align-items:end"><label style="flex:1 1 300px">Motivo (registro interno, ex.: o recurso deferido)<input type="text" id="ntMotivo" placeholder="Ex.: recurso formal deferido, processo SEI nº ..."></label><button type="button" class="btn red" id="ntLib"><i class="fas fa-rotate-right"></i> Liberar ${num + 1}ª tentativa</button></div></div>`;
 }
+/* Perfil do candidato para o avaliador: resumo em texto e pontos de atenção montados por regras
+   a partir das respostas do formulário (sem IA: nada sai do sistema e o resultado é sempre o mesmo) */
+const P_FAC = PAPEIS[3], P_ADM = PAPEIS[2], P_SUP = PAPEIS[4], P_GES = PAPEIS[0];
+const nivelDig = v => NIV.indexOf(v);   // -1 sem resposta, 0 não usa ... 3 avançado
+function perfilAnalise(c) {
+  const fez = (c.sisAdm || []).filter(x => x !== NENH), tem = t => fez.includes(SIS_ADM.find(s => s[0].startsWith(t))?.[0]);
+  const niv = DIG.map(d => ({ d, n: nivelDig(c['dg_' + d.k]) })).filter(x => x.n >= 0);
+  const media = niv.length ? niv.reduce((a, x) => a + x.n, 0) / niv.length : null;
+  const nivTxt = media == null ? null : media >= 2.5 ? 'alta' : media >= 1.6 ? 'média' : 'baixa';
+  const fortes = niv.filter(x => x.n === 3).map(x => x.d.t.toLowerCase()), fracos = niv.filter(x => x.n <= 1).map(x => x.d.t.toLowerCase());
+  const exp = { 'Nenhuma': 'nenhuma experiência em atendimento e despacho', 'Menos de 1 ano': 'menos de 1 ano de experiência em atendimento e despacho', 'De 1 a 5 anos': 'de 1 a 5 anos de experiência em atendimento e despacho', 'Mais de 5 anos': 'mais de 5 anos de experiência em atendimento e despacho' }[c.tempo];
+  const papeis = c.papeis.filter(p => p !== NENHUM);
+  const lista = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
+  const listaPv = a => a.join('; ');   // itens que já têm "e" no nome: separa com ponto e vírgula
+  const frases = [];
+  const repete = c.unidade && normInst(c.inst || '').includes(normInst(c.unidade));   // unidade já no nome da instituição
+  frases.push(`${esc(c.cargo || 'Profissional')} da ${esc(c.inst || 'instituição não informada')}${c.unidade && !repete ? ' (' + esc(c.unidade) + ')' : ''}${c.mun ? ', em ' + esc(c.mun) : ''}.`);
+  if (papeis.length) frases.push(`Indicado para ${papeis.length > 1 ? 'os papéis de' : 'o papel de'} <b>${esc(lista(papeis.map(p => p.toLowerCase().replace('(gso)', '(GSO)').replace('(nível 2)', '(Nível 2)'))))}</b>.`);
+  if (exp) frases.push(`${c.tempo === 'Nenhuma' ? 'Não tem experiência em atendimento e despacho' : 'Tem ' + exp}${c.sit ? `. Situação da central: ${esc(c.sit)}` : ''}${c.sisAtual ? `; registro dos chamados hoje: ${esc(c.sisAtual)}` : ''}.`);
+  if (nivTxt) frases.push(`Habilidade digital declarada <b>${nivTxt}</b>${fortes.length ? `, com nível avançado em ${esc(listaPv(fortes))}` : ''}${fracos.length ? `. Básico ou sem uso em ${esc(listaPv(fracos))}` : ''}.`);
+  frases.push(fez.length ? `Com sistemas, já: ${esc(listaPv(fez.map(x => x.charAt(0).toLowerCase() + x.slice(1))))}.` : 'Não declarou experiência com administração, suporte, treinamento ou implantação de sistemas.');
+  // pontos de atenção (coerência entre papel e experiência declarada, e o que o PPC 7.3/14.4 pede)
+  const at = [];
+  if (c.papeis.includes(NENHUM)) at.push(['no', 'Não indicado para nenhum papel da equipe local (PPC 7.1): inapto.']);
+  if (c.chefia === 'Sim') at.push([c.chefiaCiente ? 'wait' : 'no', `Exerce chefia${c.chefiaCiente ? ' (declarou ciência da ressalva do PPC 7.3 e 14.4)' : ' e não registrou ciência da ressalva do PPC 7.3 e 14.4'}. Verificar a liberação na entrevista.`]);
+  if (/Parcial|não definida/i.test(c.disp || '')) at.push(['wait', `Disponibilidade depois do curso: ${esc(c.disp.toLowerCase())}.`]);
+  if (papeis.includes(P_FAC) && !tem('Treinar')) at.push(['wait', 'Indicado como facilitador local, mas não declarou já ter treinado colegas.']);
+  if (papeis.includes(P_ADM) && !tem('Cadastrar') && !tem('Configurar')) at.push(['wait', 'Indicado como administrador funcional, mas não declarou ter cadastrado usuários nem configurado sistemas.']);
+  if (papeis.includes(P_SUP) && !tem('Dar suporte')) at.push(['wait', 'Indicado como suporte local, mas não declarou já ter dado suporte a colegas.']);
+  if (papeis.includes(P_GES) && c.tempo === 'Nenhuma') at.push(['wait', 'Indicado como gestor operacional sem experiência em atendimento e despacho.']);
+  if (c.tempo === 'Nenhuma' && !papeis.includes(P_GES)) at.push(['idle', 'Sem experiência em atendimento e despacho (comum em central que está implantando o primeiro sistema).']);
+  const pl = nivelDig(c.dg_planilha), mp = nivelDig(c.dg_mapas);
+  if ((pl >= 0 && pl <= 1) || (mp >= 0 && mp <= 1)) at.push(['idle', `Habilidade ${[pl >= 0 && pl <= 1 ? 'em planilha' : '', mp >= 0 && mp <= 1 ? 'em mapas digitais' : ''].filter(Boolean).join(' e ')} declarada como básica ou sem uso (são usadas nas partes B e C do teste e no curso).`]);
+  return { frases, at, niv };
+}
+function perfil(c) {
+  const { frases, at } = perfilAnalise(c);
+  const fez = new Set(c.sisAdm || []);
+  const bloco = (ic, t, corpo) => `<div class="pbloco"><h4><i class="fas ${ic}"></i> ${t}</h4>${corpo}</div>`;
+  const dado = (l, v) => `<div class="pdado"><span>${l}</span><b>${v ? esc(v) : '<span class="note">não informado</span>'}</b></div>`;
+  return `<div class="presumo"><h4><i class="fas fa-align-left"></i> Resumo do perfil</h4><p>${frases.join(' ')}</p><p class="note" style="margin:6px 0 0">Montado automaticamente a partir das respostas do formulário.</p></div>
+${at.length ? `<ul class="patencao">${at.map(([k, t]) => `<li class="${k}"><i class="fas ${k === 'no' ? 'fa-circle-xmark' : k === 'wait' ? 'fa-triangle-exclamation' : 'fa-circle-info'}"></i> ${t}</li>`).join('')}</ul>` : ''}
+<div class="pgrid">
+${bloco('fa-people-group', 'Papéis e disponibilidade', `<div class="pchips">${c.papeis.map(p => `<span class="pchip ${p === NENHUM ? 'no' : ''}">${esc(p)}</span>`).join('') || '<span class="note">nenhum marcado</span>'}</div>${dado('Exerce chefia', c.chefia + (c.chefia === 'Sim' ? (c.chefiaCiente ? ' (ciente da ressalva)' : ' (sem ciência registrada)') : ''))}${dado('Disponibilidade depois do curso', c.disp)}`)}
+${bloco('fa-tower-broadcast', 'Central e experiência', `${dado('Situação da central', c.sit)}${dado('Registro dos chamados hoje', c.sisAtual)}${dado('Atendimento e despacho', c.tempo)}
+<div class="pdado"><span>Com sistemas, já fez</span><ul class="pfez">${SIS_ADM.filter(([t]) => t !== NENH).map(([t]) => `<li class="${fez.has(t) ? 'sim' : 'nao'}"><i class="fas ${fez.has(t) ? 'fa-check' : 'fa-minus'}"></i> ${esc(t)}</li>`).join('')}</ul></div>`)}
+${bloco('fa-laptop', 'Habilidades digitais', `<div class="pdig">${DIG.map(d => { const n = nivelDig(c['dg_' + d.k]); return `<div class="pdl"><span>${esc(d.t)}</span><span class="pniv" title="${esc(c['dg_' + d.k] || 'não informado')}">${[1, 2, 3].map(k => `<i class="${n >= k ? 'on' : ''}"></i>`).join('')}</span><small>${esc(c['dg_' + d.k] || '–')}</small></div>` }).join('')}</div>${c.digUso ? `<p class="pcit"><b>Usa para:</b> ${esc(c.digUso)}</p>` : ''}`)}
+${bloco('fa-id-card', 'Contato e indicação', `${dado('CPF', c.cpf)}${dado('E-mail', c.email)}${dado('Telefone', c.tel)}${dado('Município', c.mun)}${dado('Chefia que indica', c.chefe + (c.chefeEmail ? ' · ' + c.chefeEmail : ''))}`)}
+</div>
+${c.plano ? `<div class="pplano"><h4><i class="fas fa-quote-left"></i> Como pretende atuar (nas palavras do candidato)</h4><p>${esc(c.plano)}</p></div>` : ''}`;
+}
 function detail(c, modo) {
   const tt = total(c), a = scoreA(c); const sug = c.papeis.includes(NENHUM) || (tt != null && tt < 60) ? 'inapto' : docsOk(c) && tt != null ? 'apto' : 'pendencia';
   const gNat = (G.gab.a_natureza || [])[0], gChk = G.gab.a_checks || [], elem = G.gab.a_elementos || [];
   const cis = isCis();
-  return `<section class="card"><h2>${esc(c.nome)}</h2><p class="lead">${esc(c.cargo)} · ${esc(c.inst)}, ${esc(c.unidade)} · papéis: ${esc(c.papeis.join(', ') || '–')} · chefia: ${esc(c.chefia || '–')}${c.chefia === 'Sim' ? (c.chefiaCiente ? ' (ciente da ressalva do PPC 7.3/14.4)' : ' (sem ciência registrada)') : ''} · disponibilidade: ${esc(c.disp || '–')}</p>
-<p class="note">CPF ${esc(c.cpf)} · ${esc(c.email)} · ${esc(c.tel)} · ${esc(c.mun)} · chefia que indica: ${esc(c.chefe)} (${esc(c.chefeEmail)})</p>
-<p class="note">Central: ${esc(c.sit || '–')} · registro hoje: ${esc(c.sisAtual || '–')} · atendimento e despacho: ${esc(c.tempo || '–')} · habilidades digitais: ${esc(DIG.map(d => d.t + ' ' + (c['dg_' + d.k] || '–')).join(', '))}${c.digUso ? ' · usa para: ' + esc(c.digUso) : ''} · com sistemas já fez: ${esc((c.sisAdm || []).join(', ') || '–')}${c.plano ? ' · plano: ' + esc(c.plano) : ''}</p>
+  return `<section class="card"><h2>${esc(c.nome)}</h2>${perfil(c)}
 ${c.papeis.includes(NENHUM) ? '<p class="pill no">Não indicado para nenhum papel da equipe local: inapto na pré-qualificação (item 7.1 do PPC).</p>' : ''}
 ${cis && modo === 'pre' ? `<h3>Conferência dos requisitos</h3>${reqList().map(r => `<div class="req"><div><b>${esc(r.t)}</b><small>${r.k === 'ensino' ? esc((c.formaEnsino || 'Forma não escolhida') + ' · ') : ''}${r.up ? (c.docs[r.k] ? `<a href="#" data-open="${esc(c.docPath[r.k])}">${esc(c.docs[r.k])}</a>` : 'Não enviado') : r.k === 'cel' ? esc((c.decl.so || '–') + ' ' + (c.decl.ver || '')) : r.k === 'equip' ? (c.decl.equip ? 'Declarado' : 'Não declarado') : (c.decl.pre ? 'Diz que enviou o pré-cadastro · ' : 'Não declarou o pré-cadastro · ') + 'consultar o CPF no Ambiente de Treinamento'}</small></div><div></div><label class="checks"><input type="checkbox" data-conf="${r.k}" ${c.conf[r.k] ? 'checked' : ''}> Conferido</label></div>`).join('')}
 <h3>Correção da parte A</h3><p class="note">Automático: natureza ${esc(c.teste.aNat || '–')} ${c.teste.aNat ? (c.teste.aNat === gNat ? '(certa, 6 pts)' : '(errada, 0)') : ''} · perguntas ${c.teste.aAuto == null ? '–' : Math.round(((c.teste.aAuto || 0) - (c.teste.aNat === gNat ? 6 : 0)) * 10) / 10} de 4 pts${gChk.length ? ' (gabarito: ' + CHKS.filter((_, i) => gChk[i]).map(x => x[1]).join('; ') + ')' : ''}. Narrativa: 30 pts divididos entre ${elem.length} elementos.</p><p class="note">Narrativa do candidato:</p><p style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap">${esc(c.teste.a ?? 'Parte A ainda não feita.')}</p>
