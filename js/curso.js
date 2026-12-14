@@ -5,7 +5,8 @@
 // número de docentes (palestra: 1 docente do curso; disciplinas: 2) e sem monitor (item 11.1).
 // n = nome curto (QTS); nc = nome completo do PPC (lista de presença). A palestra não é disciplina (8.3).
 export const DISC = [
-  { c: 'P', n: 'Palestra de abertura', nc: 'Palestra de abertura – Ambientação e Ecossistema Sinesp', h: 1, doc: 1 },
+  // na lista de presença a palestra sai com o rótulo "Palestra:" e o nome dela (lista)
+  { c: 'P', n: 'Palestra de abertura', nc: 'Palestra de abertura – Ambientação e Ecossistema Sinesp', lista: 'Ambientação e Ecossistema Sinesp', rotulo: 'Palestra', h: 1, doc: 1 },
   { c: '01', n: 'Sinesp Segurança', nc: '01 – Sinesp Segurança: Gestão de Acessos e Segurança da Informação', h: 4, doc: 2 },
   { c: '02', n: 'CAD Configurações', nc: '02 – CAD Configurações', h: 7, doc: 2 },
   { c: '03', n: 'CAD Equipes', nc: '03 – CAD Equipes', h: 4, doc: 2 },
@@ -57,13 +58,16 @@ export function abasPresenca(qts, dias, docentes = {}) {
         // blocos seguidos de aula da disciplina (intervalos no meio não quebram o bloco)
         const blocos = []; ss.forEach(x => { const ult = blocos[blocos.length - 1]; if (ult && slots.indexOf(x) === ult.fimIdx + 1) { ult.f = x.h.f; ult.fimIdx++ } else blocos.push({ i: x.h.i, f: x.h.f, fimIdx: slots.indexOf(x) }) });
         const nDoc = DISC.find(x => x.c === c)?.doc ?? 2;   // palestra: 1 docente; disciplinas: 2
-        return { nome: discCompleto(c) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
+        const dd = DISC.find(x => x.c === c);
+        return { rotulo: dd?.rotulo || null, nome: (dd?.lista || discCompleto(c)) + (ativ.length ? ` (com ${ativ.join(', ').toLowerCase()})` : ''), hor: blocos.map(x => `${hm(x.i)} às ${hm(x.f)}`).join(' e '),
           doc: [d.d1, d.d2].slice(0, nDoc).map(x => (x || '').trim()).filter(Boolean).join(' e ') };
       });
+      // numera só as disciplinas (a palestra não é disciplina, PPC 8.3)
+      let nd = 0; disc.forEach(x => { if (!x.rotulo) x.rotulo = `Disciplina ${++nd}` });
       // o modelo tem duas linhas de disciplina; a partir da terceira, junta na segunda
-      const d2 = disc.length > 2 ? { nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
-      // o PPC não prevê monitor: a linha do modelo fica em branco
-      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, monitor: '', coord: (docentes.coordenador || '').trim() });
+      const d2 = disc.length > 2 ? { rotulo: disc[1].rotulo, nome: disc.slice(1).map(x => x.nome).join(' / '), hor: disc.slice(1).map(x => x.hor).join(' / '), doc: disc.slice(1).map(x => x.doc).filter(Boolean).join(' / ') } : disc[1];
+      // o PPC não prevê monitor: a lista não tem essa linha
+      out.push({ data: fmtD(iso), turno, d1: disc[0], d2: d2 || null, coord: (docentes.coordenador || '').trim() });
     }
   });
   return out;

@@ -4,7 +4,8 @@
 //
 // dados = {
 //   curso: 'Curso de Implantação e Sustentação do Sinesp CAD (CISCAD) – Turma 01/2027',
-//   abas: [{ data: '18/01/2027', turno: 'Manhã', d1: { nome, hor, doc }, d2: {...} | null, monitor, coord }],
+//   abas: [{ data: '18/01/2027', turno: 'Manhã', d1: { rotulo, nome, hor, doc }, d2: {...} | null, coord }],
+//         (rotulo 'Palestra' troca "Disciplina N:" por "Palestra:"; o curso não tem monitor, então não há essa linha)
 //         (montadas por abasPresenca, em curso.js, a partir do QTS e dos instrutores)
 //   alunos: [{ nome, cargo, orgao, uf, email }],
 // }
@@ -50,10 +51,9 @@ function folha(wb, aba, dados) {
   const bloco = [
     ['Data:', aba.data, 'Turno:', aba.turno, true],
     ['Curso:', dados.curso, null],
-    ['Disciplina 1:', aba.d1?.nome || '', 'Horário:', aba.d1?.hor || ''],
+    [(aba.d1?.rotulo || 'Disciplina 1') + ':', aba.d1?.nome || '', 'Horário:', aba.d1?.hor || ''],
     ['Docente:', aba.d1?.doc || '', 'Assinatura:', ''],
-    ['Monitor:', aba.monitor || '', 'Assinatura:', ''],
-    ['Disciplina 2:', aba.d2?.nome || '', 'Horário:', aba.d2?.hor || ''],
+    [(aba.d2?.rotulo || 'Disciplina 2') + ':', aba.d2?.nome || '', 'Horário:', aba.d2?.hor || ''],
     ['Docente:', aba.d2?.doc || '', 'Assinatura:', ''],
     ['Coordenador:', aba.coord || '', 'Assinatura:', '']];
   const est = c => { c.fill = CINZA; c.border = BORDA; c.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 } };
@@ -67,7 +67,7 @@ function folha(wb, aba, dados) {
   });
 
   // tabela
-  const hr = 13; linha(hr, 20);
+  const hr = 5 + bloco.length; linha(hr, 20);
   COLS.forEach((col, i) => { const c = ws.getCell(hr, i + 1); c.value = col.t; c.fill = CINZA; c.border = BORDA; c.alignment = { horizontal: 'center', vertical: 'middle' }; fonte(c, { bold: true }) });
   const n = Math.max(25, dados.alunos.length);
   for (let i = 0; i < n; i++) {
