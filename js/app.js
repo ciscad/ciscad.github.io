@@ -533,6 +533,15 @@ ${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != 
 </tbody></table></div>` : '<p class="note">Nenhum candidato nesta etapa ainda.</p>'}
 ${pub ? `<div class="row"><button class="btn ${t.resultado_publicado ? 'ghost' : 'red'}" id="pub">${t.resultado_publicado ? 'Resultado publicado · desfazer' : 'Publicar resultado final'}</button><button class="btn ghost" id="exp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>` : ''}</section>`;
 }
+/* quadro da nota do teste: partes e total, com o mínimo de 60 */
+function placar(c) {
+  const a = scoreA(c), tt = total(c), t = c.teste;
+  const parte = (l, v, max, falta) => `<div class="pp"><span>${l}</span><b>${v == null ? '–' : String(v).replace('.', ',')}<small> / ${max}</small></b><em>${v == null ? falta : ''}</em></div>`;
+  const faltaA = t.a == null ? (t.t0 ? 'não enviada' : 'não iniciada') : 'corrigir a narrativa';
+  const st = tt == null ? ['idle', 'Total sai quando as três partes estiverem pontuadas'] : tt >= 60 ? ['ok', 'Atingiu o mínimo de 60 pontos'] : ['no', 'Abaixo do mínimo de 60 pontos'];
+  return `<div class="placar ${st[0]}"><div class="ptot"><span>Total do teste</span><b>${tt == null ? '–' : String(tt).replace('.', ',')}<small> / 100</small></b><em>${st[1]}</em></div>
+${parte('A. Registro de chamado', a, 40, faltaA)}${parte('B. Mapa', t.b, 30, t.t0 ? 'não enviada' : 'não iniciada')}${parte('C. Planilha', t.c, 30, t.t0 ? 'não enviada' : 'não iniciada')}</div>`;
+}
 function detail(c, modo) {
   const tt = total(c), a = scoreA(c); const sug = c.papeis.includes(NENHUM) || (tt != null && tt < 60) ? 'inapto' : docsOk(c) && tt != null ? 'apto' : 'pendencia';
   const gNat = (G.gab.a_natureza || [])[0], gChk = G.gab.a_checks || [], elem = G.gab.a_elementos || [];
@@ -545,9 +554,9 @@ ${cis && modo === 'pre' ? `<h3>Conferência dos requisitos</h3>${reqList().map(r
 <h3>Correção da parte A</h3><p class="note">Automático: natureza ${esc(c.teste.aNat || '–')} ${c.teste.aNat ? (c.teste.aNat === gNat ? '(certa, 6 pts)' : '(errada, 0)') : ''} · perguntas ${c.teste.aAuto == null ? '–' : Math.round(((c.teste.aAuto || 0) - (c.teste.aNat === gNat ? 6 : 0)) * 10) / 10} de 4 pts${gChk.length ? ' (gabarito: ' + CHKS.filter((_, i) => gChk[i]).map(x => x[1]).join('; ') + ')' : ''}. Narrativa: 30 pts divididos entre ${elem.length} elementos.</p><p class="note">Narrativa do candidato:</p><p style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap">${esc(c.teste.a ?? 'Parte A ainda não feita.')}</p>
 ${c.teste.a != null ? `${elem.map((e, i) => `<label class="checks"><input type="checkbox" data-el="${i}" ${c.teste.aOk && c.teste.aOk[i] ? 'checked' : ''}> ${esc(e)} <span class="note">${Math.round(30 / elem.length * 10) / 10} pts</span></label>`).join('')}
 <label style="max-width:260px">Desconto por informação errada<input type="number" id="aDesc" min="0" max="40" value="${esc(c.teste.aDesc)}"></label>` : ''}` : ''}
-<p><b>Teste:</b> A ${a ?? '–'} · B ${c.teste.b ?? '–'} · C ${c.teste.c ?? '–'} · total ${tt ?? '–'} de 100</p>
 ${cis && modo === 'pre' ? respostasBC(c) : ''}
-${cis && modo === 'pre' ? `<h3>Resultado da pré-qualificação</h3><p class="note">Sugestão pelos dados: ${pill(sug)}</p>
+${cis && modo === 'pre' ? `<h3>Resultado da pré-qualificação</h3>${placar(c)}<p class="note">Sugestão pelos dados: ${pill(sug)}</p>` : placar(c)}
+${cis && modo === 'pre' ? `
 <div class="row">${['apto', 'pendencia', 'inapto'].map(s => `<button class="btn ${c.pre === s ? '' : 'ghost'}" data-pre="${s}">${{ apto: 'Apto', pendencia: 'Pendência', inapto: 'Inapto' }[s]}</button>`).join('')}</div>
 <label class="full" style="margin-top:10px">Motivo (aparece para o candidato e vai à instituição)<input type="text" id="motivo" value="${esc(c.motivo)}"></label>` : ''}
 ${modo !== 'entrev' ? '' : `<h3>Ficha da entrevista ${c.slot ? `<span class="note">${esc(fmtDT(c.slot))}</span>` : ''}</h3>

@@ -170,3 +170,18 @@ select.mini,input.mini{min-height:34px;padding:4px 6px;margin:0;font-size:14px}
 .mk.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
 .mk.no{color:#b00020;background:color-mix(in srgb,#b00020 10%,transparent)}
 .uinsc{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:2px 0}.uinsc .linkbtn{padding:0;text-align:left}
+
+/* quadro da nota do teste (detalhe do candidato) */
+.placar{display:grid;grid-template-columns:minmax(220px,1.4fr) repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 14px}
+.placar>div{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.placar span{font-size:14px;color:var(--mute);font-weight:600}
+.placar b{font-family:"Inter Tight",sans-serif;font-size:26px;line-height:1.15}
+.placar b small{font-size:15px;color:var(--mute);font-weight:500}
+.placar em{font-style:normal;font-size:13px;color:var(--mute)}
+.placar .ptot{border-width:2px;border-color:var(--ink)}
+.placar .ptot span{color:var(--ink);text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+.placar .ptot b{font-size:44px}
+.placar .ptot em{font-weight:600}
+.placar.ok .ptot{border-color:var(--ok)}.placar.ok .ptot em,.placar.ok .ptot b{color:var(--ok)}
+.placar.no .ptot{border-color:var(--red)}.placar.no .ptot em,.placar.no .ptot b{color:var(--red)}
+@media(max-width:700px){.placar{grid-template-columns:repeat(3,minmax(0,1fr))}.placar .ptot{grid-column:1/-1}}
