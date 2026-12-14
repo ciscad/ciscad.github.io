@@ -174,6 +174,7 @@ async function loadEquipe() {
   if (G.perfil === 'cis') {
     const todos = must(await sb.from('candidatos').select('turma_id'));
     G.contagem = todos.reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
+    try { G.instTodas = must(await sb.from('instituicoes').select('turma_id,nome')) } catch (e) { G.instTodas = [] }
     G.equipe = must(await sb.from('perfis').select('*').order('papel').order('email'));
     const gab = must(await sb.from('gabarito').select('*'));
     G.gabPadrao = Object.fromEntries(gab.map(g => [g.chave, g.valor]));
@@ -565,7 +566,7 @@ ${nav}</section>`;
   else html += `<section class="card turmasel"><p class="lead" style="margin:0 0 12px">Configurações que valem para <b>todas as turmas</b>, sem relação com a turma em trabalho.</p>
 ${nav}<div class="row" style="margin:0"><button class="btn ghost" id="atu" type="button"><i class="fas fa-rotate"></i> Atualizar</button></div></section>`;
   const sel = G.cands.find(c => c.id === G.sel);
-  if (G.aba === 'turma') html += turmasListCard() + `<div id="novaBox2" ${G.novaAberta ? '' : 'hidden'}>${novaTurmaCard()}</div>` + turmaCard() + instCard();
+  if (G.aba === 'turma') html += turmasListCard() + `<div id="novaBox2" ${G.novaAberta ? '' : 'hidden'}>${novaTurmaCard()}</div>` + turmaEdicaoCard();
   else if (G.aba === 'pre') html += tabela(G.cands, 'pre', 'Inscritos e pré-qualificação', 'Clique num candidato para conferir os documentos, corrigir a parte A e registrar a pré-qualificação.') + (sel ? detail(sel, 'pre') : '');
   else if (G.aba === 'agenda') html += agendaCard();
   else if (G.aba === 'entrev') { const aptos = G.cands.filter(c => c.pre === 'apto'); const s2 = aptos.find(c => c.id === G.sel); html += tabela(aptos, 'entrev', isCis() ? 'Entrevistas e resultado final' : 'Seus entrevistados', 'Só aparecem os aptos na pré-qualificação. Clique num candidato para preencher a ficha da entrevista.', isCis()) + (s2 ? detail(s2, 'entrev') : '') }
@@ -648,15 +649,34 @@ ${G.turmas.map(x => { const [k, l] = st(x), n = (G.contagem || {})[x.id] || 0; r
 <td><div class="row" style="margin:0;gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost sm" data-edt="${x.id}" title="Editar"><i class="fas fa-pen"></i> Editar</button><button type="button" class="btn ghost sm" data-tog="${x.id}">${x.ativa ? '<i class="fas fa-eye-slash"></i> Fechar' : '<i class="fas fa-eye"></i> Abrir'}</button>${n ? '' : `<button type="button" class="btn ghost sm" data-del="${x.id}" title="Excluir"><i class="fas fa-trash"></i> Excluir</button>`}</div></td></tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhuma turma cadastrada.</p>'}</section>`
 }
-function turmaCard() {
+function turmaEdicaoCard() {
   const t = G.turma;
-  return `<section class="card" id="editT"><h2>Editar: ${esc(G.turma.nome)}</h2><p class="lead">O link desta página segue com o ofício às instituições.</p>
-<form id="fT" class="grid"><label>Nome<input type="text" id="tNome" value="${esc(t.nome)}"></label><label>Local<input type="text" id="tLocal" value="${esc(t.local || '')}" placeholder="Ex.: Brasília/DF"></label><label>Forma de execução<select id="tForma">${['Presencial', 'Presencial mediada por tecnologia'].map(f => `<option ${t.forma === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+  return `<section class="card" id="editT"><div class="edhead"><h2>Turma em edição: ${esc(t.nome)}</h2><span class="note">Escolha outra turma na tabela acima ("Editar") ou no seletor do topo.</span></div>
+<div class="duas"><div class="col">${turmaForm()}</div><div class="col">${instPainel()}</div></div></section>`;
+}
+function turmaForm() {
+  const t = G.turma;
+  return `<h3>Dados da turma</h3><p class="note" style="margin:0 0 10px">O link desta página segue com o ofício às instituições.</p>
+<form id="fT" class="grid"><label class="full">Nome<input type="text" id="tNome" value="${esc(t.nome)}"></label><label>Local<input type="text" id="tLocal" value="${esc(t.local || '')}" placeholder="Ex.: Brasília/DF"></label><label>Forma de execução<select id="tForma">${['Presencial', 'Presencial mediada por tecnologia'].map(f => `<option ${t.forma === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
 <label>Início<input type="date" id="tIni" value="${esc(t.inicio)}"></label><label>Fim<input type="date" id="tFim" value="${esc(t.fim)}"></label>
 <label>Vagas<input type="number" id="tVag" min="1" max="25" value="${esc(t.vagas)}"></label><label>Inscrições até<input type="date" id="tPra" value="${esc(t.inscricoes_ate)}"></label>
 <label class="full">Observação para os candidatos <span class="note">(opcional, aparece na lista de turmas)</span><input type="text" id="tObs" value="${esc(t.observacao || '')}"></label>
 <label class="checks full"><input type="checkbox" id="tAtiva" ${t.ativa ? 'checked' : ''}> Aparece na lista de turmas abertas</label>
-<div class="full row"><button class="btn">Salvar turma</button></div></form></section>`
+<div class="full row" style="margin-top:4px"><button class="btn"><i class="fas fa-floppy-disk"></i> Salvar turma</button></div></form>`;
+}
+const normInst = v => v.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function instPainel() {
+  const L = [...G.inst].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const insc = nome => G.cands.filter(c => c.inst === nome).length;
+  const outras = G.turmas.filter(x => x.id !== G.turma.id && (G.instTodas || []).some(i => i.turma_id === x.id));
+  return `<h3>Instituições atendidas <span class="pill idle">${L.length}</span></h3>
+<p class="note" style="margin:0 0 10px">Só estas aparecem na lista da inscrição. Use o nome como deve sair nas listas (ex.: "PMES – CIODES").</p>
+${L.length > 8 ? '<input type="search" id="iBusca" placeholder="Buscar instituição" aria-label="Buscar instituição" style="margin:0 0 8px">' : ''}
+${L.length ? `<div class="instlista"><table><thead><tr><th>Instituição</th><th class="n">Inscritos</th><th></th></tr></thead><tbody>
+${L.map(i => { const n = insc(i.nome); return `<tr data-inst="${esc(normInst(i.nome))}"><td>${esc(i.nome)}</td><td class="n">${n || '<span class="note">–</span>'}</td><td class="n"><button type="button" class="btn ghost mini" data-rm="${i.id}" data-rmn="${esc(i.nome)}" data-rmc="${n}" aria-label="Remover ${esc(i.nome)}" title="Remover"><i class="fas fa-trash"></i> Remover</button></td></tr>` }).join('')}
+</tbody></table></div>` : '<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> Nenhuma instituição ainda: sem elas, o candidato não consegue concluir a inscrição.</p>'}
+<form id="fI" style="margin-top:12px"><label>Incluir instituições <span class="note">(uma por linha; dá para colar uma lista)</span><textarea id="novaInst" rows="3" style="min-height:76px" placeholder="Polícia Militar do Tocantins – COPOM&#10;Corpo de Bombeiros Militar de Goiás – COB"></textarea></label>
+<div class="row" style="margin-top:8px"><button class="btn"><i class="fas fa-plus"></i> Incluir</button>${outras.length ? `<select id="iCopia" aria-label="Copiar instituições de outra turma" style="flex:1 1 200px;margin:0"><option value="">Copiar de outra turma…</option>${outras.map(x => `<option value="${x.id}">${esc(x.nome)} (${(G.instTodas || []).filter(i => i.turma_id === x.id).length})</option>`).join('')}</select>` : ''}</div></form>`;
 }
 function testeCard() {
   const t = G.turma, proprio = Object.keys(G.gabTurma || {}).length > 0;
@@ -716,11 +736,6 @@ ${sel ? `<div class="ed" id="edSlot"><h3 style="margin-top:0">${esc(diaSem(dayKe
 <div class="row"><button type="button" class="btn" id="eSalvar"><i class="fas fa-floppy-disk"></i> Salvar alteração</button>${selWho ? '<button type="button" class="btn ghost" id="eLiberar"><i class="fas fa-user-xmark"></i> Liberar (o candidato escolhe outro)</button>' : '<button type="button" class="btn ghost" id="eRemover"><i class="fas fa-trash"></i> Remover horário</button>'}<button type="button" class="btn ghost" id="eFechar">Fechar</button></div></div>` : ''}
 ${naSemana.length ? '' : '<p class="note" style="margin-top:10px">Nenhum horário nesta semana. Use "Anterior" e "Próxima" ou disponibilize horários acima.</p>'}</section>`
 }
-function instCard() {
-  return `<section class="card"><h2>Instituições atendidas nesta turma</h2><p class="lead">Só estas aparecem na lista da inscrição.</p>
-<div class="checks">${G.inst.map(i => `<span class="pill idle" style="display:inline-flex;gap:8px;align-items:center">${esc(i.nome)}<button class="btn ghost" style="min-height:32px;padding:2px 10px" data-rm="${i.id}" aria-label="Remover ${esc(i.nome)}">Remover</button></span>`).join('')}</div>
-<form id="fI" class="row"><label style="flex:1 1 260px">Nova instituição<input type="text" id="novaInst" placeholder="Ex.: Polícia Militar do Tocantins – COPOM"></label><button class="btn">Incluir</button></form></section>`
-}
 function novaTurmaCard() {
   return `<section class="card"><h2>Nova turma</h2><form id="fNT" class="grid"><label>Nome<input type="text" id="ntNome" placeholder="Ex.: Turma 02/2027" required></label><label>Local<input type="text" id="ntLocal" placeholder="Ex.: Brasília/DF"></label>
 <label>Forma de execução<select id="ntForma"><option>Presencial</option><option>Presencial mediada por tecnologia</option></select></label><label>Vagas<input type="number" id="ntVag" min="1" max="25" value="25"></label>
@@ -760,8 +775,21 @@ function bindEquipe(c) {
     ($('#pub') || {}).onclick = () => upd(async () => must(await sb.from('turmas').update({ resultado_publicado: !G.turma.resultado_publicado }).eq('id', G.turma.id)), G.turma.resultado_publicado ? 'Publicação desfeita.' : 'Resultado publicado.');
     ($('#exp') || {}).onclick = exportar;
     ($('#fT') || {}).onsubmit = e => { e.preventDefault(); upd(async () => must(await sb.from('turmas').update({ nome: $('#tNome').value.trim(), local: $('#tLocal').value.trim() || null, observacao: $('#tObs').value.trim() || null, ativa: $('#tAtiva').checked, forma: $('#tForma').value, inicio: $('#tIni').value, fim: $('#tFim').value, vagas: Math.min(25, +$('#tVag').value || 25), inscricoes_ate: $('#tPra').value }).eq('id', G.turma.id)), 'Turma salva.').then(loadBase).then(render) };
-    $$('[data-rm]').forEach(b => b.onclick = () => upd(async () => must(await sb.from('instituicoes').delete().eq('id', b.dataset.rm)), 'Instituição removida.').then(loadBase).then(render));
-    ($('#fI') || {}).onsubmit = e => { e.preventDefault(); const v = $('#novaInst').value.trim(); if (!v) return; upd(async () => must(await sb.from('instituicoes').insert({ turma_id: G.turma.id, nome: v })), 'Instituição incluída.').then(loadBase).then(render) };
+    $$('[data-rm]').forEach(b => b.onclick = () => {
+      const n = +b.dataset.rmc;
+      if (!confirm(n ? `${b.dataset.rmn} tem ${n} inscrito(s) nesta turma. Remover tira a instituição só da lista de novas inscrições; as inscrições feitas continuam. Remover?` : `Remover ${b.dataset.rmn} da lista desta turma?`)) return;
+      upd(async () => must(await sb.from('instituicoes').delete().eq('id', b.dataset.rm)), 'Instituição removida.').then(loadBase).then(render);
+    });
+    const ib = $('#iBusca'); if (ib) ib.oninput = () => { const q = normInst(ib.value); $$('tr[data-inst]').forEach(tr => tr.hidden = !!q && !tr.dataset.inst.includes(q)) };
+    const incluiInst = async nomes => {
+      const ja = new Set(G.inst.map(i => normInst(i.nome))), vistos = new Set();
+      const novas = nomes.map(v => v.replace(/\s+/g, ' ').trim()).filter(v => v && !ja.has(normInst(v)) && !vistos.has(normInst(v)) && vistos.add(normInst(v)));
+      if (!novas.length) { toast('Essas instituições já estão na lista.', true); return false }
+      await upd(async () => must(await sb.from('instituicoes').insert(novas.map(nome => ({ turma_id: G.turma.id, nome })))), `${novas.length} instituição(ões) incluída(s).`);
+      await loadBase(); render(); return true;
+    };
+    const ic = $('#iCopia'); if (ic) ic.onchange = async () => { const id = ic.value; if (!id) return; const nomes = (G.instTodas || []).filter(i => i.turma_id === id).map(i => i.nome); const x = G.turmas.find(t => t.id === id); if (!confirm(`Incluir nesta turma as ${nomes.length} instituições da ${x.nome}? As que já estão aqui não se repetem.`)) { ic.value = ''; return } await incluiInst(nomes) };
+    ($('#fI') || {}).onsubmit = async e => { e.preventDefault(); const v = $('#novaInst').value; if (!v.trim()) return; await incluiInst(v.split(/\n|;/)) };
     $$('[data-rmslot]').forEach(b => b.onclick = () => upd(async () => must(await sb.from('horarios').delete().eq('id', b.dataset.rmslot).is('candidato_id', null)), 'Horário removido.'));
     const prev = () => { const a = $('#sIni')?.value, b = $('#sFim')?.value, iv = +($('#sInt')?.value || 30); if (!a || !b) return; const toM = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m }; const n = Math.max(0, Math.floor((toM(b) - toM(a)) / iv)); $('#sPrev').textContent = n ? `Vai gerar ${n} horário(s).` : 'Confira o período.' };
     ['#sIni', '#sFim', '#sInt'].forEach(k => { const el = $(k); if (el) el.oninput = el.onchange = prev }); prev();

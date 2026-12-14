@@ -305,3 +305,14 @@ tr.click:hover td{background:#eef5fb}
 .turmabar i{margin-right:6px;color:var(--verde)}
 .turmabar .linkbtn{font-size:14px}
 @media(max-width:600px){.logosinesp{height:32px;padding-right:8px}.top h1.sigla{font-size:19px}.top h1.sigla small{font-size:11px}}
+
+/* aba Criar e editar turma: dados da turma | instituições */
+.edhead{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.edhead h2{margin:0}
+.duas{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;align-items:start}
+.duas .col>h3:first-child{margin-top:8px}
+.duas .col+.col{border-left:1px solid var(--line);padding-left:28px}
+.instlista{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.instlista table{margin:0}.instlista thead th{position:sticky;top:0;background:#eaf1f7;z-index:1}
+.instlista td{padding:6px 10px;vertical-align:middle}
+@media(max-width:860px){.duas{grid-template-columns:minmax(0,1fr)}.duas .col+.col{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}}
