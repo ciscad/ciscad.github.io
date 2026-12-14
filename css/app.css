@@ -293,3 +293,15 @@ tr.click:hover td{background:#eef5fb}
 /* logotipo do Sinesp no topo, no tamanho original (a imagem é pequena), com divisor */
 .logosinesp{flex:none;height:64px;width:auto;padding-right:18px;margin-right:2px;border-right:2px solid #d5dee6;box-sizing:content-box}
 @media(max-width:600px){.logosinesp{height:44px;padding-right:10px}}
+
+/* cabeçalho enxuto: logotipo pequeno + sigla à esquerda, usuário à direita; turma numa faixa fina abaixo (só candidato) */
+.top{padding-top:10px;padding-bottom:10px;border-top-width:3px}
+.top .wrap{align-items:center;gap:10px 24px}
+.logosinesp{height:40px;padding-right:14px}
+.top h1.sigla{font:700 22px/1.05 "Titillium Web",sans-serif;color:var(--verde);letter-spacing:.02em;margin:0}
+.top h1.sigla small{display:block;font-size:12.5px;font-weight:600;color:var(--cinza);letter-spacing:0;margin-top:2px}
+.who{font-size:13.5px}.who .btn{min-height:36px;padding:6px 12px;font-size:14px}
+.turmabar{background:#f3f7fb;border-bottom:1px solid #d3dee8;color:var(--azul);font-size:14px;padding:7px max(4vw,16px)}
+.turmabar i{margin-right:6px;color:var(--verde)}
+.turmabar .linkbtn{font-size:14px}
+@media(max-width:600px){.logosinesp{height:32px;padding-right:8px}.top h1.sigla{font-size:19px}.top h1.sigla small{font-size:11px}}

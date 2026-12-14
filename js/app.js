@@ -195,7 +195,9 @@ async function reload() {
 /* ======================= cabeçalho e login ======================= */
 function head() {
   const t = G.turma;
-  $('#turmaLine').innerHTML = staff() && ABAS_GERAIS.includes(G.aba) && isCis() ? 'Área da CIS/Sinesp · Configurações gerais, para todas as turmas' : t ? `${esc(t.nome)}${t.local ? ' · ' + esc(t.local) : ''} · ${esc(t.forma)} · ${fmt(t.inicio)} a ${fmt(t.fim)} · ${t.vagas} vagas · inscrições até ${fmt(t.inscricoes_ate)} ${staff() ? '' : '<button type="button" class="linkbtn" id="trocar"><i class="fas fa-list"></i> Ver turmas abertas</button>'}` : 'Turmas abertas do CISCAD';
+  // a faixa da turma só aparece para o candidato; a equipe já vê a turma no seletor
+  $('#turmaBar').hidden = !t || staff();
+  $('#turmaLine').innerHTML = staff() ? '' : t ? `<i class="fas fa-calendar-days"></i> ${esc(t.nome)}${t.local ? ' · ' + esc(t.local) : ''} · ${esc(t.forma)} · ${fmt(t.inicio)} a ${fmt(t.fim)} · ${t.vagas} vagas · inscrições até ${fmt(t.inscricoes_ate)} ${staff() ? '' : '<button type="button" class="linkbtn" id="trocar"><i class="fas fa-list"></i> Ver turmas abertas</button>'}` : 'Turmas abertas do CISCAD';
   const tr = $('#trocar'); if (tr) tr.onclick = () => { escolher(null) };
   $('#who').hidden = !G.user;
   if (G.user) $('#whoTxt').innerHTML = `${esc(G.user.email)}${staff() ? (G.perfil === 'cis' ? ' · CIS/Sinesp' : ' · Avaliador') : G.perfil ? ' · como aluno' : ''}${G.perfil ? ` <button type="button" class="btn ghost" id="modo"><i class="fas ${staff() ? 'fa-user-graduate' : 'fa-user-shield'}"></i> ${staff() ? 'Entrar como aluno' : (G.perfil === 'cis' ? 'Voltar à área da CIS/Sinesp' : 'Voltar à área do avaliador')}</button>` : ''}`;

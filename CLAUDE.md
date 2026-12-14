@@ -34,7 +34,7 @@
 
 ## Identidade visual
 - Inspirada no Sinesp / Ambiente de Treinamento: fonte Titillium Web; azul-marinho `#0C326F`, azul-petróleo `#16597B`, laranja `#F47920` (ação), verde (marca e apto), cinza-azulado `#76868E`; topo branco, fundo em degradê azul, cartões brancos com sombra, rodapé cinza. Fica no bloco "IDENTIDADE" no fim do `css/app.css`.
-- Topo: logotipo verde "Treinamento Sinesp – Sistema Nacional de Informações de Segurança Pública" (`assets/sinesp-treinamento.png`, 415×129, fundo transparente, a partir da imagem enviada pelo dono do projeto), com divisor e a sigla CISCAD ao lado. Enquanto a página estiver fora das soluções do Sinesp, a tela de login avisa para não usar a senha do Sinesp Segurança nem a do gov.br; quando migrar para o Sinesp, com o mesmo login, esse aviso sai.
+- Topo: logotipo verde "Treinamento Sinesp – Sistema Nacional de Informações de Segurança Pública" (`assets/sinesp-treinamento.png`, 415×129, fundo transparente, a partir da imagem enviada pelo dono do projeto), com divisor e a sigla CISCAD e o nome do curso ao lado, numa faixa só, com o usuário à direita (sem o título "Processo seletivo", porque a página também faz a gestão do curso). A turma do candidato fica numa faixa fina abaixo do topo (`#turmaBar`); a equipe vê a turma no seletor. Enquanto a página estiver fora das soluções do Sinesp, a tela de login avisa para não usar a senha do Sinesp Segurança nem a do gov.br; quando migrar para o Sinesp, com o mesmo login, esse aviso sai.
 
 ## Regras de segurança, que não devem ser quebradas
 - **Escrita do candidato:** o candidato só grava por funções RPC `security definer`, que recebem `p_turma`:
