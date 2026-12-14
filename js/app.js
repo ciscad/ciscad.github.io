@@ -1,7 +1,8 @@
 // Processo seletivo CISCAD – página real (GitHub Pages + Supabase)
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { listaPresenca, diasUteis, ufDe } from './presenca.js';
-import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, aulasPerdidas, resumoFreq, situacaoNotas, NATUREZAS, natNome, resumoConduta } from './curso.js';
+import { DISC, ATIV, discNome, qtsPadrao, cargaQts, abasPresenca, COMP, COMP_CURSO, MOTIVOS_DESLIG, slot, turnosComAula, aulasPerdidas, resumoFreq, situacaoNotas, NATUREZAS, natNome, resumoConduta, CURSO_NOME, CARGA_TOTAL, OBJ_GERAL, OBJ_ESPEC, situacaoFinal, periodoExtenso, dataExtenso, REACAO, DISC_REACAO, resumoReacao, discCompleto } from './curso.js';
+import { relAtividade, relFinal, relacaoDiscentes, planilhaReacao, PERG_COORD, PERG_DOC, ESCOLARIDADES } from './relatorios.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, AUDIO_URL, AUDIO_SEGUNDOS, OFICIO_URL, CARTILHA_URL } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -70,7 +71,7 @@ const CSV = ['dataHoraRegistroChamadoUTC,bairro,naturezaInicialDescricao,nrProto
 
 /* ======================= estado ======================= */
 const G = { turmas: [], minhas: [], pend: null, audio: null, user: null, perfil: null, turma: null, inst: [], minutos: 15, step: 0, me: null, slotsCand: [], resultado: null,
-  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], tent: [], qts: null, docentes: {}, mats: [], freqs: [], notas: [], condutas: [], recursos: [], recSel: [], minhasDisc: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
+  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], tent: [], qts: null, docentes: {}, mats: [], freqs: [], notas: [], condutas: [], recursos: [], recSel: [], relatorios: [], reacoes: [], minhasDisc: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
 
 /* ======================= utilidades ======================= */
 const fmt = d => { const [y, m, dd] = String(d || '').split('-'); return dd ? `${dd}/${m}/${y}` : (d || '') };
@@ -98,7 +99,7 @@ function blank() {
 }
 function toC(r, t, docs = [], confs = [], ent = null, hor = null) {
   const c = blank();
-  Object.assign(c, { id: r.id, nome: r.nome, cpf: cpfFmt(r.cpf), email: r.email, tel: r.telefone, cargo: r.cargo, matricula: r.matricula || '', inst: r.instituicao, unidade: r.unidade, mun: r.municipio, chefe: r.chefe, chefeEmail: r.chefe_email,
+  Object.assign(c, { id: r.id, nome: r.nome, cpf: cpfFmt(r.cpf), nasc: r.nascimento || '', email: r.email, tel: r.telefone, cargo: r.cargo, matricula: r.matricula || '', inst: r.instituicao, unidade: r.unidade, mun: r.municipio, chefe: r.chefe, chefeEmail: r.chefe_email,
     papeis: r.papeis || [], chefia: r.chefia || '', chefiaCiente: !!r.chefia_ciente, disp: r.disponibilidade || '', sit: r.situacao_central || '', sisAtual: r.registro_atual || '', tempo: r.experiencia_despacho || '',
     digUso: r.uso_ferramentas || '', sisAdm: r.ja_fez || [], plano: r.plano || '', formaEnsino: r.forma_ensino || '', inscrito: true, userId: r.user_id, inscritoEm: r.inscrito_em,
     decl: { so: r.decl_so || '', ver: r.decl_versao || '', equip: !!r.decl_equip, pre: !!r.decl_pre_cadastro }, pre: r.pre_status || '', motivo: r.pre_motivo || '' });
@@ -173,6 +174,7 @@ async function loadCand() {
     if (G.minhaMat) {
       const [tc, fq, nt] = await Promise.all([sb.from('turma_curso').select('qts').eq('turma_id', G.turma.id).maybeSingle().then(must), sb.from('frequencias').select('*').eq('matricula_id', G.minhaMat.id).then(must), sb.from('notas').select('*').eq('matricula_id', G.minhaMat.id).then(must)]);
       G.qts = tc?.qts || qtsPadrao(); G.minhasFreqs = fq; G.minhasNotas = nt;
+      try { G.reacaoFeita = must(await sb.from('reacao_feita').select('turma_id').eq('turma_id', G.turma.id).eq('user_id', G.user.id)).length > 0 } catch (e) { G.reacaoFeita = false }
       [G.minhasCond, G.meusRec] = await Promise.all([sb.from('condutas').select('*').eq('matricula_id', G.minhaMat.id).order('ocorrido_em').then(must), sb.from('recursos').select('*').eq('matricula_id', G.minhaMat.id).order('criado_em', { ascending: false }).then(must)]);
     }
   } catch (e) { G.minhaMat = null }
@@ -200,6 +202,8 @@ async function loadEquipe() {
     const ids = G.mats.map(m => m.id);
     [G.condutas, G.recursos] = ids.length ? await Promise.all([sb.from('condutas').select('*').in('matricula_id', ids).order('ocorrido_em').then(must), sb.from('recursos').select('*').in('matricula_id', ids).order('criado_em', { ascending: false }).then(must)]) : [[], []];
   } catch (e) { G.condutas = []; G.recursos = [] }
+  try { G.relatorios = must(await sb.from('relatorios').select('*').eq('turma_id', tid)) } catch (e) { G.relatorios = [] }
+  try { G.reacoes = must(await sb.from('reacoes').select('*').eq('turma_id', tid)) } catch (e) { G.reacoes = [] }
   if (isCis()) {
     try { G.recSel = must(await sb.from('recursos_selecao').select('*').in('candidato_id', G.cands.map(c => c.id)).order('em')) } catch (e) { G.recSel = [] }
     G.cands.forEach(c => { const f = G.recSel.filter(r => r.candidato_id === c.id && r.etapa === 'final' && r.decisao === 'deferido').pop(); c.recFinal = f ? f.resultado_novo : null });
@@ -277,13 +281,16 @@ function cand() {
   if (!c.inscrito) G.step = 0;
   if (G.step === 5 && !G.minhaMat) G.step = 4;
   const strip = `<nav class="steps ${G.minhaMat ? 'seis' : ''}" aria-label="Etapas">${passos().map((s, i) => `<button data-step="${i}" class="${i === 5 ? 'curso' : stepState(i) ? 'done' : 'todo'}" aria-current="${G.step === i}" ${!c.inscrito && i ? 'disabled' : ''}><b>${i + 1}. ${s}</b><span>${i === 5 ? (G.minhaMat.situacao === 'ativa' ? 'Matriculado' : 'Encerrado') : stepState(i) ? 'Concluído' : i === 2 && tentEncerrada(c) ? 'Tempo esgotado' : 'Pendente'}</span></button>`).join('')}</nav>`;
-  $('#app').innerHTML = strip + [insc, docs, teste, entrev, resul, cursoAluno][G.step](c);
+  // quem se inscreveu antes do campo existir completa a data de nascimento aqui
+  const nascBox = c.inscrito && !c.nasc ? `<section class="card warnbox amber"><form id="fNasc" class="row" style="margin:0;align-items:end"><p style="flex:1 1 320px;margin:0"><i class="fas fa-cake-candles"></i> <b>Falta a sua data de nascimento.</b> Ela entra na relação de discentes enviada à Senasp.</p><label style="flex:0 1 200px;margin:0">Data de nascimento<input type="date" id="nascX" required min="1940-01-01"></label><button class="btn red">Salvar</button></form></section>` : '';
+  $('#app').innerHTML = strip + nascBox + [insc, docs, teste, entrev, resul, cursoAluno][G.step](c);
+  const fn = $('#fNasc'); if (fn) fn.onsubmit = async e => { e.preventDefault(); try { await run(async () => must(await sb.rpc('salvar_nascimento', { p_turma: G.turma.id, p_data: $('#nascX').value })), 'Data de nascimento salva.') } catch (err) { return } await reload() };
   if (G.step === 5) { $$('[data-step]').forEach(b => b.onclick = () => { G.step = +b.dataset.step; render() }); return bindCursoAluno() }
   bindCand();
 }
 const chips = (name, arr, v) => `<div class="chips" role="radiogroup">${arr.map(o => { const [t, ic] = Array.isArray(o) ? o : [o, '']; return `<label class="chip"><input type="radio" name="${name}" value="${esc(t)}" ${v === t ? 'checked' : ''}><span>${ic ? `<i class="fas ${ic}"></i>` : ''}${esc(t)}</span></label>` }).join('')}</div>`;
 const chipsM = (name, arr, v) => `<div class="chips" role="group">${arr.map(([t, ic]) => `<label class="chip"><input type="checkbox" name="${name}" value="${esc(t)}" ${(v || []).includes(t) ? 'checked' : ''}><span><i class="fas ${ic}"></i>${esc(t)}</span></label>`).join('')}</div>`;
-const INSC_REQ = ['nome', 'cpf', 'email', 'tel', 'cargo', 'inst', 'unidade', 'mun', 'chefe', 'chefeEmail'];
+const INSC_REQ = ['nome', 'cpf', 'nasc', 'email', 'tel', 'cargo', 'inst', 'unidade', 'mun', 'chefe', 'chefeEmail'];
 const INSC_RAD = ['chefia', 'disp', 'sit', 'sisAtual', 'tempo', ...DIG.map(d => 'dg_' + d.k)];
 const INSC_MUL = ['sisAdm'];
 const digHint = (d, v) => { const i = NIV.indexOf(v); return i > 0 ? d.h[i - 1] : i === 0 ? 'Não usa no trabalho' : 'Escolha o nível' };
@@ -297,6 +304,7 @@ ${aberto ? '' : `<p class="pill no">As inscrições desta turma terminaram em ${
 <div class="sec"><h3><i class="fas fa-id-card"></i> Quem é você</h3><div class="grid">
 <label>Nome completo<input type="text" id="nome" value="${esc(c.nome)}" autocomplete="name"></label>
 <label>CPF<input type="text" id="cpf" inputmode="numeric" value="${esc(c.cpf)}" placeholder="000.000.000-00" maxlength="14"></label>
+<label>Data de nascimento<input type="date" id="nasc" value="${esc(c.nasc || '')}" min="1940-01-01" max="${new Date(Date.now() - 16 * 365.25 * 864e5).toISOString().slice(0, 10)}"></label>
 <label>E-mail institucional<input type="email" id="email" value="${esc(c.email)}"></label>
 <label>Telefone com DDD<input type="text" id="tel" inputmode="tel" value="${esc(c.tel)}" placeholder="(00) 00000-0000" maxlength="15"></label>
 <label>Cargo, posto ou graduação<input type="text" id="cargo" value="${esc(c.cargo)}"></label>
@@ -509,7 +517,7 @@ function bindCand() {
       if (!validCPF($('#cpf').value)) { $('#msg').textContent = 'CPF inválido. Confira os números.'; $('#cpf').focus(); return }
       if (miss.length) { $('#msg').textContent = `Faltam ${miss.length} itens obrigatórios. Confira a barra de progresso no topo.`; const f = document.getElementById(miss[0]) || document.querySelector(`[name=${miss[0]}]`); f && f.focus(); return }
       const v = k => $('#' + k).value.trim(), r = k => document.querySelector(`[name=${k}]:checked`).value;
-      const p = { turma_id: G.turma.id, nome: v('nome'), cpf: v('cpf'), email: v('email'), telefone: v('tel'), cargo: v('cargo'), matricula: v('matricula'), instituicao: v('inst'), unidade: v('unidade'), municipio: v('mun'), chefe: v('chefe'), chefe_email: v('chefeEmail'),
+      const p = { turma_id: G.turma.id, nome: v('nome'), cpf: v('cpf'), nascimento: v('nasc'), email: v('email'), telefone: v('tel'), cargo: v('cargo'), matricula: v('matricula'), instituicao: v('inst'), unidade: v('unidade'), municipio: v('mun'), chefe: v('chefe'), chefe_email: v('chefeEmail'),
         papeis: pp, chefia: r('chefia'), chefia_ciente: chS && $('#chefCi').checked, disponibilidade: r('disp'), situacao_central: r('sit'), registro_atual: r('sisAtual'), experiencia_despacho: r('tempo'),
         habilidades: Object.fromEntries(DIG.map(d => [d.k, r('dg_' + d.k)])), uso_ferramentas: v('digUso'), ja_fez: $$('[name=sisAdm]:checked').map(x => x.value), plano: v('plano') };
       fI.classList.add('busy');
@@ -574,12 +582,12 @@ function validCPF(v) {
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
 const isCis = () => tem('cis');
 const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'],
-  ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados e matrícula', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
+  ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados e matrícula', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['encerr', 'Encerramento', 'fa-flag-checkered'], ['relat', 'Meu relatório', 'fa-file-signature'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
-const ABAS_EQ = [['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['qts', 'QTS', 'fa-table-cells']];   // coordenador e docente (conduta e recursos: só coordenador)
+const ABAS_EQ = [['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['encerr', 'Encerramento', 'fa-flag-checkered'], ['relat', 'Meu relatório', 'fa-file-signature'], ['qts', 'QTS', 'fa-table-cells']];   // coordenador e docente (conduta, recursos e encerramento: só coordenador; meu relatório: docente)
 // áreas da CIS: as duas primeiras dependem da turma em trabalho; a última vale para todas
 const AREAS_CIS = [{ k: 'selecao', t: 'Seleção', ic: 'fa-filter', abas: ['turma', 'teste', 'pre', 'agenda', 'entrev'] },
-  { k: 'curso', t: 'Curso', ic: 'fa-graduation-cap', abas: ['qts', 'instr', 'selec', 'freq', 'notas', 'conduta', 'recursos'] },
+  { k: 'curso', t: 'Curso', ic: 'fa-graduation-cap', abas: ['qts', 'instr', 'selec', 'freq', 'notas', 'conduta', 'recursos', 'encerr', 'relat'] },
   { k: 'geral', t: 'Configurações gerais', ic: 'fa-gears', abas: ['usuarios'], geral: true }];
 const ABAS_GERAIS = AREAS_CIS.filter(a => a.geral).flatMap(a => a.abas);   // valem para todas as turmas
 const areaDe = k => AREAS_CIS.find(a => a.abas.includes(k)) || AREAS_CIS[0];
@@ -591,11 +599,13 @@ function abaInfo(k) {
     notas: `${G.notas.filter(n => n.componente !== 'rec').length} de ${G.mats.length * COMP_CURSO.length} notas`,
     conduta: `${G.condutas.filter(k => !k.anulada).length} registro(s)${G.mats.some(m => m.situacao === 'ativa' && resumoConduta(condDe(m.id)).desligar) ? ' · desligamento a decidir' : ''}`,
     recursos: `${G.recursos.filter(r => r.status === 'pendente').length} pendente(s) · ${G.recursos.length} no total`,
+    encerr: `${G.relatorios.filter(r => r.tipo === 'docente' && r.concluido).length} de ${slotsDocentes().length} relatórios docentes · reação ${G.reacoes.length}/${G.mats.length}`,
+    relat: `${meusSlots().filter(x => G.relatorios.some(r => r.tipo === 'docente' && r.disc === x.c && r.autor === G.user.id && r.concluido)).length} de ${meusSlots().length} concluído(s)`,
     qts: G.curso?.qts ? 'QTS próprio' : 'QTS sugerido do PPC', instr: `${DISC.filter(d => ['d1', 'd2'].slice(0, d.doc).every(f => (slot(G.docentes.disc?.[d.c]?.[f]).nome || '').trim())).length} de ${DISC.length} completos`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
 }
 function equipeView() {
   stopAll();
-  const abas = isCis() ? ABAS_CIS : [...(tem('avaliador') ? ABAS_AVAL : []), ...(tem('coordenador') || tem('docente') ? ABAS_EQ.filter(a => tem('coordenador') || !['conduta', 'recursos'].includes(a[0])) : [])];
+  const abas = isCis() ? ABAS_CIS.filter(a => a[0] !== 'relat' || meusSlots().length) : [...(tem('avaliador') ? ABAS_AVAL : []), ...(tem('coordenador') || tem('docente') ? ABAS_EQ.filter(a => a[0] === 'relat' ? meusSlots().length : tem('coordenador') || !['conduta', 'recursos', 'encerr'].includes(a[0])) : [])];
   if (!abas.some(a => a[0] === G.aba)) G.aba = abas[0][0];
   const t = G.turma;
   const area = isCis() ? areaDe(G.aba) : null, geral = !!area?.geral;
@@ -620,6 +630,8 @@ ${nav}<div class="row" style="margin:0"><button class="btn ghost" id="atu" type=
   else if (G.aba === 'notas') html += notasCard();
   else if (G.aba === 'conduta') html += condutaCard();
   else if (G.aba === 'recursos') html += recursosCard();
+  else if (G.aba === 'encerr') html += encerrCard();
+  else if (G.aba === 'relat') html += meuRelatorioCard();
   else if (G.aba === 'instr') html += instrCard();
   $('#app').innerHTML = html;
   $$('[data-aba], [data-area]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba || b.dataset.area; render(); window.scrollTo(0, 0) });
@@ -868,7 +880,7 @@ function bindEquipe(c) {
   if (isCis()) {
     bindUsuarios(); bindSelec(); bindQts(); bindInstr();
   }
-  bindFreq(); bindNotas(); bindConduta(); bindRecursos();
+  bindFreq(); bindNotas(); bindConduta(); bindRecursos(); bindEncerr(); bindRelForms();
   if (isCis()) {
     ($('#pub') || {}).onclick = () => upd(async () => must(await sb.from('turmas').update({ resultado_publicado: !G.turma.resultado_publicado }).eq('id', G.turma.id)), G.turma.resultado_publicado ? 'Publicação desfeita.' : 'Resultado publicado.');
     ($('#exp') || {}).onclick = exportar;
@@ -1422,6 +1434,217 @@ function bindRecSel(c) {
   };
 }
 
+/* ======================= encerramento: relatórios, relação de discentes e avaliação de reação ======================= */
+let docxLib = null;
+const carregaDocx = () => docxLib || (docxLib = import('https://cdn.jsdelivr.net/npm/docx@9.16.2/+esm').catch(e => { docxLib = null; throw new Error('Não foi possível carregar o gerador de documentos. Verifique a internet e tente de novo.') }));
+let brasaoBuf = null;
+const carregaBrasao = async () => brasaoBuf || (brasaoBuf = await (await fetch('assets/brasao.png')).arrayBuffer());
+const nomeArq = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
+async function baixaDocx(doc, nome) { const D = await carregaDocx(); download(nome, await D.Packer.toBlob(doc)) }
+const acaoNome = () => `${CURSO_NOME} – ${G.turma.nome}`;
+const hojeExt = () => dataExtenso(new Date().toLocaleDateString('en-CA', { timeZone: TZ }));
+const cidadeTurma = () => (G.turma.local || '').split('/')[0].trim() || 'Brasília';
+// dias e carga de cada componente no QTS da turma
+const diasDaDisc = c => diasTurma().filter((iso, n) => (G.qts.dias[n] || []).some(x => x && x.d === c));
+const cargaDisc = c => cargaQts(G.qts, diasTurma().length)[c] || DISC.find(d => d.c === c)?.h || 0;
+// vagas de docente ligadas a contas, por disciplina
+const slotsDocentes = () => DISC.flatMap(d => ['d1', 'd2'].slice(0, d.doc).map(f => ({ c: d.c, f, ...slot(G.docentes.disc?.[d.c]?.[f]) }))).filter(x => x.user_id);
+const meusSlots = () => slotsDocentes().filter(x => x.user_id === G.user?.id);
+const relDe = (tipo, disc = '', autor) => G.relatorios.find(r => r.tipo === tipo && r.disc === disc && (!autor || r.autor === autor));
+// situação final e resumo da turma
+function situacoes() {
+  const enc = cursoEncerrado();
+  return alunosTurma().map(({ m, c }) => ({ m, c, sit: situacaoFinal(m, notasDe(m.id), resumoFreq(G.qts, diasTurma(), freqDe(m.id)), enc) }));
+}
+function resumoTurma(L) {
+  const n = s => L.filter(x => x.sit === s).length;
+  return { matriculados: L.length, aprovados: n('Aprovado'), reprovados: n('Reprovado'), ausentes: n('Ausente'), desistentes: n('Desistente'), desligados: n('Desligado'), concluintes: n('Aprovado'), andamento: n('Em andamento') + n('Em recuperação') };
+}
+const PILL_SIT = { Aprovado: 'apto', Reprovado: 'inapto', Desligado: 'inapto', Desistente: 'inapto', Ausente: 'inapto' };
+
+// formulário de relatório de atividade (coordenador ou docente), com os dados da pessoa e as perguntas do modelo
+function relForm(id, perguntas, r, pessoa) {
+  const d = r?.dados || {}, p = { ...pessoa, ...(d.pessoa || {}) }, t = d.textos || {};
+  return `<form class="relform" data-rel="${id}"><div class="grid"><label>Nome completo<input type="text" name="p_nome" value="${esc(p.nome || '')}" required></label><label>E-mail<input name="p_email" type="email" value="${esc(p.email || '')}" required></label>
+<label>Telefone/Celular<input type="text" name="p_telefone" value="${esc(p.telefone || '')}" required></label><label>Escolaridade<select name="p_escolaridade" required><option value="">Escolha</option>${ESCOLARIDADES.map(e => `<option ${p.escolaridade === e ? 'selected' : ''}>${e}</option>`).join('')}</select></label></div>
+${perguntas.map(([k, q]) => `<label class="full relq">${esc(q)}<textarea name="t_${k}" rows="${k === 'atividades' ? 7 : 3}">${esc(t[k] || '')}</textarea></label>`).join('')}
+<div class="grid"><label>Cidade<input type="text" name="cidade" value="${esc(d.cidade || cidadeTurma())}"></label><label>Data<input type="text" name="data" value="${esc(d.data || hojeExt())}"></label></div>
+<div class="row"><button class="btn ghost" name="acao" value="salvar"><i class="fas fa-floppy-disk"></i> Salvar rascunho</button><button class="btn red" name="acao" value="concluir"><i class="fas fa-check"></i> Salvar e marcar concluído</button><button type="button" class="btn ghost" data-reldocx="${id}"><i class="fas fa-file-word"></i> Gerar .docx</button>
+<span class="note">${r ? `${r.concluido ? pill('apto', 'Concluído') : pill('', 'Rascunho')} salvo em ${esc(fmtDT(r.atualizado_em))}` : 'Ainda não salvo.'}</span></div></form>`;
+}
+const lerRelForm = f => {
+  const g = n => f.querySelector(`[name="${n}"]`)?.value.trim() || '';
+  const textos = Object.fromEntries([...f.querySelectorAll('[name^="t_"]')].map(x => [x.name.slice(2), x.value.trim()]));
+  return { pessoa: { nome: g('p_nome'), email: g('p_email'), telefone: g('p_telefone'), escolaridade: g('p_escolaridade') }, textos, cidade: g('cidade'), data: g('data') };
+};
+// o id do formulário diz o que é: "coord" ou "doc:<disc>"
+async function docxAtividade(id, dados) {
+  const coord = id === 'coord', c = coord ? null : id.split(':')[1];
+  const dias = coord ? diasTurma() : diasDaDisc(c);
+  const doc = relAtividade(await carregaDocx(), { tipo: coord ? 'coordenador' : 'docente', brasao: await carregaBrasao(), acao: acaoNome(), disciplina: coord ? '' : discCompleto(c),
+    periodo: periodoExtenso(dias), local: G.turma.local || '', participantes: G.mats.length, carga: coord ? CARGA_TOTAL : cargaDisc(c), pessoa: dados.pessoa, textos: dados.textos, cidade: dados.cidade, data: dados.data });
+  await baixaDocx(doc, `CISCAD_${nomeArq(G.turma.nome)}_relatorio_${coord ? 'coordenador' : 'docente_' + c + '_' + nomeArq(dados.pessoa?.nome || '')}.docx`);
+}
+function bindRelForms() {
+  $$('form.relform').forEach(f => {
+    const id = f.dataset.rel;
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const concluir = e.submitter?.value === 'concluir', dados = lerRelForm(f);
+      if (concluir && !f.reportValidity()) return;
+      const [tipo, disc] = id === 'coord' ? ['coordenador', ''] : ['docente', id.split(':')[1]];
+      try { await run(async () => must(await sb.rpc('salvar_relatorio', { p_turma: G.turma.id, p_tipo: tipo, p_disc: disc, p_dados: dados, p_concluido: concluir })), concluir ? 'Relatório concluído.' : 'Rascunho salvo.') } catch (err) { return }
+      await reload();
+    };
+    const b = f.querySelector('[data-reldocx]');
+    if (b) b.onclick = async () => { b.disabled = true; try { await docxAtividade(id, lerRelForm(f)) } catch (err) { toast(errMsg(err), true) } finally { b.disabled = false } };
+  });
+}
+
+function meuRelatorioCard() {
+  const L = meusSlots(), vistos = new Set();
+  return `<section class="card"><h2>Meu relatório de atividade docente – ${esc(G.turma.nome)}</h2>
+<p class="lead">Um relatório por disciplina em que você é docente nesta turma, no modelo do processo SEI. Os dados da capacitação (ação, disciplina, período, local, participantes e carga horária) vêm do QTS e da turma; você preenche seus dados e os relatos. Salve e marque como concluído: a coordenação junta os relatórios no relatório final. O .docx sai pronto para assinar no SEI.</p>
+${L.filter(x => !vistos.has(x.c) && vistos.add(x.c)).map(x => `<h3>${esc(discCompleto(x.c))} <span class="note">· ${cargaDisc(x.c)} h/a · ${esc(periodoExtenso(diasDaDisc(x.c)))}</span></h3>${relForm('doc:' + x.c, PERG_DOC, relDe('docente', x.c, G.user.id), { nome: x.nome, email: G.user.email })}`).join('') || '<p class="note">Você não está designado como docente em nenhuma disciplina desta turma.</p>'}</section>`;
+}
+
+function encerrCard() {
+  const L = situacoes(), R = resumoTurma(L), semNasc = L.filter(x => !x.c.nasc).length, SD = slotsDocentes();
+  const coordS = slot(G.docentes.coordenador), relC = relDe('coordenador'), relF = relDe('final');
+  const rs = resumoReacao(G.reacoes.map(r => r.respostas)), esc5 = REACAO.filter(q => q.tipo === 'escala');
+  return `<section class="card"><h2>Encerramento da ${esc(G.turma.nome)}</h2>
+<p class="lead">Documentos de encerramento no modelo do processo SEI, montados com os dados da página: relação de discentes, avaliação de reação, relatórios de atividade (coordenador e docentes) e relatório final da coordenação.</p>
+${cursoEncerrado() ? '' : `<p class="warnbox amber"><i class="fas fa-circle-info"></i> A turma termina em ${fmt(G.turma.fim)}. Até lá, as situações abaixo são parciais.</p>`}
+<h3>1. Situação final e relação de discentes</h3>
+<p class="note">${R.matriculados} matriculado(s): ${R.aprovados} aprovado(s), ${R.reprovados} reprovado(s), ${R.ausentes} ausente(s), ${R.desistentes} desistente(s), ${R.desligados} desligado(s)${R.andamento ? `, ${R.andamento} ainda em andamento` : ''}.</p>
+${semNasc ? `<p class="warnbox amber"><i class="fas fa-cake-candles"></i> ${semNasc} aluno(s) sem data de nascimento. Eles veem um aviso na própria área para completar; até lá, a coluna sai em branco.</p>` : ''}
+${L.length ? `<div class="scroll"><table><thead><tr><th>Aluno</th><th>Órgão</th><th>Nascimento</th><th>Situação final</th></tr></thead><tbody>${L.map(({ c, sit }) => `<tr><td>${esc(c.nome)}</td><td>${esc(c.inst)}</td><td>${c.nasc ? fmt(c.nasc) : '<span class="note">falta</span>'}</td><td>${pill(PILL_SIT[sit] ?? '', sit)}</td></tr>`).join('')}</tbody></table></div>` : semAlunos()}
+<div class="row"><button type="button" class="btn red" id="encRel" ${L.length ? '' : 'disabled'}><i class="fas fa-file-excel"></i> Relação de discentes (.xlsx)</button></div>
+<h3>2. Avaliação de reação</h3>
+<p class="note">Questionário sem identificação (PPC 12.3), no modelo da Senasp, sem a pergunta do nome. Abre para os alunos matriculados no último dia do curso (${fmt(G.turma.fim)}), na etapa Curso deles. <b>${G.reacoes.length} de ${G.mats.filter(m => m.situacao === 'ativa').length}</b> responderam.</p>
+${G.reacoes.length ? `<div class="scroll"><table><thead><tr><th>Pergunta</th><th class="n">Média (1 a 5)</th></tr></thead><tbody>${esc5.map(q => `<tr><td>${esc(q.t)}</td><td class="n">${rs[q.k].media == null ? '–' : fmtPts(Math.round(rs[q.k].media * 100) / 100)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<div class="row"><button type="button" class="btn ghost" id="encReac" ${G.reacoes.length ? '' : 'disabled'}><i class="fas fa-file-excel"></i> Resultado da avaliação de reação (.xlsx)</button></div>
+<h3>3. Relatórios de atividade dos docentes</h3>
+${SD.length ? `<div class="scroll"><table><thead><tr><th>Componente</th><th>Docente</th><th>Situação</th><th></th></tr></thead><tbody>${SD.map(x => { const r = relDe('docente', x.c, x.user_id); return `<tr><td>${esc(discCompleto(x.c))}</td><td>${esc(x.nome || '')}</td><td>${r ? `${r.concluido ? pill('apto', 'Concluído') : pill('', 'Rascunho')} <span class="note">${esc(fmtDT(r.atualizado_em))}</span>` : pill('', 'Não iniciado')}</td>
+<td>${r ? `<button type="button" class="btn ghost mini" data-docrel="${r.id}"><i class="fas fa-file-word"></i> .docx</button>` : ''}</td></tr>` }).join('')}</tbody></table></div>` : '<p class="note">Nenhum docente ligado a conta na aba Instrutores.</p>'}
+<h3>4. Relatório de atividade do(a) coordenador(a)</h3>
+${relForm('coord', PERG_COORD, relC, { nome: coordS.nome, email: coordS.user_id === G.user.id ? G.user.email : '' })}
+<h3>5. Relatório final da coordenação</h3>
+${finalForm(relF, L, R)}</section>`;
+}
+function finalForm(r, L, R) {
+  const d = r?.dados || {}, t = d.textos || {}, fotos = d.fotos || [], rs = resumoReacao(G.reacoes.map(x => x.respostas));
+  const sugApr = `O ${acaoNome()} foi realizado de ${periodoExtenso(diasTurma())}, em ${G.turma.local || '(local)'}, com carga horária de ${CARGA_TOTAL} h/a e ${R.matriculados} participantes. Este relatório final tem por objetivo fornecer dados sucintos sobre a ação educacional, que foi executada conforme o Quadro de Trabalho Semanal (QTS) e o Projeto Pedagógico do Curso (PPC), com aulas seguindo a metodologia ativa prevista no PPC e avaliação dos discentes conforme os critérios nele estabelecidos. ${R.aprovados === R.matriculados ? `Todos os ${R.matriculados} discentes foram aprovados, sem reprovações, ausências ou desistências` : `Foram ${R.aprovados} aprovados, ${R.reprovados} reprovados, ${R.ausentes} ausentes, ${R.desistentes} desistentes e ${R.desligados} desligados`}${G.reacoes.length ? `, e a avaliação de reação, respondida por ${G.reacoes.length} participantes, fundamenta os aspectos apontados nos itens 6.1 e 6.2` : ''}.`;
+  const campo = (k, rot, dica, linhas = 4, padrao = '') => `<label class="full relq">${rot}${dica ? `<span class="note">${dica}</span>` : ''}<textarea name="t_${k}" rows="${linhas}">${esc(t[k] ?? padrao)}</textarea></label>`;
+  const docRels = G.relatorios.filter(x => x.tipo === 'docente' && x.dados?.textos?.atividades);
+  return `<form class="relfinal" id="fFinal"><p class="note">Capa, identificação da capacitação, objetivos (do PPC), corpo docente (aba Instrutores e QTS), discentes e quadro resumo saem automaticamente. Preencha os textos e anexe as fotos.</p>
+<div class="grid"><label>Cidade e UF da capa<input type="text" name="cidadeUF" value="${esc(d.cidadeUF || (G.turma.local || '').replace('/', ' – '))}"></label><label>Local (identificação)<input type="text" name="local" value="${esc(d.local || G.turma.local || '')}"></label></div>
+${campo('apresentacao', '1. Apresentação', 'Texto sugerido com os números da turma; ajuste se precisar.', 6, sugApr)}
+${campo('estrutura', '2.3 Estrutura física e recursos', '', 3)}
+${campo('ativDocente', '5.1 Atividades do corpo docente', `Base: os relatórios dos docentes${docRels.length ? ` (${docRels.length} com relato)` : ' (ainda nenhum com relato)'} e a sua observação da coordenação.`, 6)}
+${campo('ativDiscente', '5.2 Atividades do corpo discente', '', 4)}
+${campo('fortes', '6.1 Aspectos fortes', G.reacoes.length ? `A avaliação de reação traz ${rs.positivos.length} comentário(s) de pontos positivos (veja a planilha).` : '', 4)}
+${campo('fracos', '6.2 Aspectos fracos', G.reacoes.length ? `A avaliação de reação traz ${rs.aprimorar.length} comentário(s) de pontos a aprimorar (veja a planilha).` : '', 4)}
+${campo('alteracoes', '7. Alterações', '', 3)}
+${campo('consideracoes', '9. Considerações finais', '', 4)}
+<h4>8. Mural de fotografias</h4><div class="fotos">${fotos.map((f, i) => `<figure><img data-foto="${esc(f.caminho)}" alt=""><input type="text" name="leg_${i}" value="${esc(f.legenda || '')}" placeholder="Legenda" aria-label="Legenda da foto ${i + 1}"><button type="button" class="linkbtn" data-rmfoto="${i}">remover</button></figure>`).join('')}</div>
+<label class="btn ghost mini"><i class="fas fa-image"></i> Adicionar fotos (JPG ou PNG)<input type="file" id="fotoUp" accept=".jpg,.jpeg,.png" multiple hidden></label>
+<div class="grid"><label>Cidade<input type="text" name="cidade" value="${esc(d.cidade || cidadeTurma())}"></label><label>Data<input type="text" name="data" value="${esc(d.data || new Date().toLocaleDateString('pt-BR', { timeZone: TZ }))}"></label></div>
+<div class="row"><button class="btn ghost" name="acao" value="salvar"><i class="fas fa-floppy-disk"></i> Salvar rascunho</button><button class="btn red" name="acao" value="concluir"><i class="fas fa-check"></i> Salvar e marcar concluído</button><button type="button" class="btn ghost" id="finDocx"><i class="fas fa-file-word"></i> Gerar .docx</button>
+<span class="note">${r ? `${r.concluido ? pill('apto', 'Concluído') : pill('', 'Rascunho')} salvo em ${esc(fmtDT(r.atualizado_em))}` : 'Ainda não salvo.'}</span></div></form>`;
+}
+function lerFinal() {
+  const f = $('#fFinal'), g = n => f.querySelector(`[name="${n}"]`)?.value.trim() || '';
+  const atual = relDe('final')?.dados?.fotos || [];
+  return { cidadeUF: g('cidadeUF'), local: g('local'), cidade: g('cidade'), data: g('data'),
+    textos: Object.fromEntries([...f.querySelectorAll('[name^="t_"]')].map(x => [x.name.slice(2), x.value.trim()])),
+    fotos: (G.fotosEd || atual).map((x, i) => ({ ...x, legenda: f.querySelector(`[name="leg_${i}"]`)?.value.trim() ?? x.legenda })) };
+}
+const salvarFinal = (dados, concluido) => run(async () => must(await sb.rpc('salvar_relatorio', { p_turma: G.turma.id, p_tipo: 'final', p_disc: '', p_dados: dados, p_concluido: concluido })), concluido ? 'Relatório final concluído.' : 'Rascunho salvo.');
+async function docxFinal(dados) {
+  const D = await carregaDocx(), L = situacoes(), R = resumoTurma(L), coord = slot(G.docentes.coordenador).nome || '';
+  const docentes = [[coord, 'Coordenação', `${CARGA_TOTAL} h/a`, 'Coordenador(a)'], ...DISC.flatMap(d => ['d1', 'd2'].slice(0, d.doc).map(f => slot(G.docentes.disc?.[d.c]?.[f])).filter(x => x.nome).map(x => [x.nome, d.c === 'P' ? discCompleto('P') : discCompleto(d.c), `${cargaDisc(d.c)} h/a`, d.doc === 1 ? 'Palestrante' : 'Docente']))];
+  const fotos = [];
+  for (const f of dados.fotos || []) {
+    try {
+      const u = must(await sb.storage.from('documentos').createSignedUrl(f.caminho, 300)).signedUrl, buf = await (await fetch(u)).arrayBuffer();
+      const bmp = await createImageBitmap(new Blob([buf])); fotos.push({ data: buf, w: bmp.width, h: bmp.height, legenda: f.legenda, tipo: /\.png$/i.test(f.caminho) ? 'png' : 'jpg' });
+    } catch (e) { toast('Uma foto não pôde ser carregada e ficou de fora.', true) }
+  }
+  const dias = diasTurma();
+  const doc = relFinal(D, { brasao: await carregaBrasao(), cursoTitulo: acaoNome(), coordenador: coord, cidadeUF: dados.cidadeUF, ano: G.turma.fim.slice(0, 4),
+    ident: { nome: CURSO_NOME, demandante: 'CGSinesp/DGI/Senasp', publico: 'Profissionais do Sistema Único de Segurança Pública', carga: `${CARGA_TOTAL} h/a`, inicio: fmt(dias[0] || G.turma.inicio), fim: fmt(dias[dias.length - 1] || G.turma.fim),
+      vagas: String(G.turma.vagas), participantes: `${R.matriculados} discentes`, local: dados.local, coordenador: coord },
+    objGeral: OBJ_GERAL, objEspec: OBJ_ESPEC, textos: dados.textos, docentes,
+    discentes: L.map(({ c, sit }) => [c.nome, c.cpf, c.cargo, c.inst, ufDe(c.mun), sit]).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')), resumo: R, fotos, cidade: dados.cidade, data: dados.data });
+  await baixaDocx(doc, `CISCAD_${nomeArq(G.turma.nome)}_relatorio_final.docx`);
+}
+function bindEncerr() {
+  const b = $('#encRel'); if (!b) return;
+  G.fotosEd = null;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const ExcelJS = await carregaExcelJS(), L = situacoes().sort((x, y) => x.c.nome.localeCompare(y.c.nome, 'pt-BR'));
+      const buf = await relacaoDiscentes(ExcelJS, { brasao: await carregaBrasao(), titulo: acaoNome(), local: G.turma.local || '', periodo: periodoExtenso(diasTurma()),
+        linhas: L.map(({ c, sit }) => [c.cpf, c.nome, c.nasc ? new Date(c.nasc + 'T12:00:00Z') : null, c.cargo, c.inst, ufDe(c.mun), c.email, c.tel, sit]) });
+      download(`CISCAD_${nomeArq(G.turma.nome)}_relacao_de_discentes.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    } catch (e) { toast(errMsg(e), true) } finally { b.disabled = false }
+  };
+  const br = $('#encReac'); if (br) br.onclick = async () => {
+    br.disabled = true;
+    try {
+      const ExcelJS = await carregaExcelJS(), resps = G.reacoes.map(r => ({ ...r.respostas, _data: fmt(r.data) }));
+      const buf = await planilhaReacao(ExcelJS, { titulo: `Avaliação de reação – ${acaoNome()}`, perguntas: REACAO, disciplinas: DISC_REACAO.map(d => ({ c: d.c, nome: discCompleto(d.c) })), respostas: resps, resumo: resumoReacao(resps) });
+      download(`CISCAD_${nomeArq(G.turma.nome)}_avaliacao_de_reacao.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    } catch (e) { toast(errMsg(e), true) } finally { br.disabled = false }
+  };
+  $$('[data-docrel]').forEach(x => x.onclick = async () => { const r = G.relatorios.find(y => y.id === x.dataset.docrel); x.disabled = true; try { await docxAtividade('doc:' + r.disc, r.dados) } catch (e) { toast(errMsg(e), true) } finally { x.disabled = false } });
+  // relatório final
+  const f = $('#fFinal'); if (!f) return;
+  $$('img[data-foto]').forEach(async img => { try { img.src = must(await sb.storage.from('documentos').createSignedUrl(img.dataset.foto, 600)).signedUrl } catch (e) { } });
+  f.onsubmit = async e => { e.preventDefault(); try { await salvarFinal(lerFinal(), e.submitter?.value === 'concluir') } catch (err) { return } await reload() };
+  $('#finDocx').onclick = async () => { const bt = $('#finDocx'); bt.disabled = true; try { await docxFinal(lerFinal()) } catch (err) { toast(errMsg(err), true) } finally { bt.disabled = false } };
+  $('#fotoUp').onchange = async e => {
+    const arqs = [...e.target.files]; if (!arqs.length) return;
+    if (arqs.some(a => a.size > 8 * 1024 * 1024)) return toast('Cada foto pode ter até 8 MB.', true);
+    const dados = lerFinal();
+    try {
+      await run(async () => {
+        for (const a of arqs) { const path = `${G.user.id}/relatorios/${G.turma.id}/${Date.now()}_${a.name.replace(/[^\w.\-]+/g, '_')}`; must(await sb.storage.from('documentos').upload(path, a, { contentType: a.type || undefined, upsert: false })); dados.fotos.push({ caminho: path, legenda: a.name.replace(/\.[^.]+$/, '') }) }
+        must(await sb.rpc('salvar_relatorio', { p_turma: G.turma.id, p_tipo: 'final', p_disc: '', p_dados: dados, p_concluido: false }));
+      }, `${arqs.length} foto(s) adicionada(s).`);
+    } catch (err) { return }
+    await reload();
+  };
+  $$('[data-rmfoto]').forEach(x => x.onclick = async () => { const dados = lerFinal(); dados.fotos.splice(+x.dataset.rmfoto, 1); try { await salvarFinal(dados, false) } catch (err) { return } await reload() });
+}
+
+/* avaliação de reação do aluno (anônima) */
+function reacaoAluno() {
+  if (!G.minhaMat || G.minhaMat.situacao !== 'ativa') return '';
+  const hoje = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
+  if (G.reacaoFeita) return `<section class="card"><h2>Avaliação de reação</h2><p class="note"><i class="fas fa-check"></i> Você já respondeu. Obrigado!</p></section>`;
+  if (hoje < G.turma.fim) return `<section class="card"><h2>Avaliação de reação</h2><p class="note">Abre no último dia do curso (${fmt(G.turma.fim)}). As respostas não são identificadas.</p></section>`;
+  const opc = (q) => `<div class="chips" role="radiogroup">${q.op.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<label class="chip"><input type="radio" name="rq_${q.k}" value="${esc(v)}" required><span>${esc(l)}</span></label>` }).join('')}</div>`;
+  return `<section class="card"><h2>Avaliação de reação</h2><p class="lead">Questionário sem identificação (PPC 12.3): sua resposta não fica ligada ao seu nome nem à sua conta. Responda uma vez só.</p>
+<form id="fReac">${REACAO.map((q, i) => `<fieldset class="rq"><legend>${i + 1}. ${esc(q.t)}</legend>${q.tipo === 'texto' ? `<input type="text" name="rq_${q.k}" maxlength="${q.k === 'palavra' ? 40 : 120}" required>` : q.tipo === 'longo' ? `<textarea name="rq_${q.k}" rows="3" required></textarea>`
+  : q.tipo === 'matriz' ? `<table class="rmat"><thead><tr><th></th>${['5', '4', '3', '2', '1'].map(n => `<th>${n}</th>`).join('')}</tr></thead><tbody>${DISC_REACAO.map(d => `<tr><td>${esc(discCompleto(d.c))}</td>${['5', '4', '3', '2', '1'].map(n => `<td><input type="radio" name="rq_${q.k}_${d.c}" value="${n}" required aria-label="${esc(d.n)}: ${n}"></td>`).join('')}</tr>`).join('')}</tbody></table><p class="note">5 = muito bom … 1 = muito ruim</p>` : opc(q)}</fieldset>`).join('')}
+<div class="row"><button class="btn red"><i class="fas fa-paper-plane"></i> Enviar avaliação</button></div></form></section>`;
+}
+function bindReacao() {
+  const f = $('#fReac'); if (!f) return;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const val = n => f.querySelector(`[name="${n}"]:checked`)?.value ?? f.querySelector(`[name="${n}"]:not([type=radio])`)?.value.trim();
+    const resp = {};
+    REACAO.forEach(q => { resp[q.k] = q.tipo === 'matriz' ? Object.fromEntries(DISC_REACAO.map(d => [d.c, val(`rq_${q.k}_${d.c}`)])) : val('rq_' + q.k) });
+    if (!confirm('Enviar a avaliação de reação? Não dá para mudar depois.')) return;
+    try { await run(async () => must(await sb.rpc('enviar_reacao', { p_turma: G.turma.id, p_resp: resp })), 'Avaliação enviada. Obrigado!') } catch (err) { return }
+    await reload();
+  };
+}
+
 /* etapa "Curso" do aluno matriculado */
 function cursoAluno() {
   const M = G.minhaMat, dias = diasTurma(), fr = resumoFreq(G.qts, dias, G.minhasFreqs), notas = Object.fromEntries(G.minhasNotas.map(n => [n.componente, n.pontos == null ? null : +n.pontos]));
@@ -1442,7 +1665,7 @@ ${turnos.map(t => { const f = reg(t); return `<tr><td>${esc(rotTurno(t))}</td><t
 <h3>Notas</h3><div class="scroll"><table><thead><tr><th>Componente</th><th class="n">Pontos</th><th class="n">Máximo</th></tr></thead><tbody>
 ${COMP.filter(c => c.k !== 'rec' || notas.rec != null || s.k === 'rec').map(c => `<tr><td>${esc(c.t)} <span class="note">· ${esc(c.n)}</span></td><td class="n ${notas[c.k] != null && c.k !== 'rec' && notas[c.k] < c.max * 0.5 ? 'baixo' : ''}">${fmtPts(notas[c.k])}</td><td class="n">${c.max}</td></tr>`).join('')}
 </tbody></table></div>
-${condutaAluno()}${recursosAluno()}</section>`;
+${condutaAluno()}${recursosAluno()}</section>${reacaoAluno()}`;
 }
 function condutaAluno() {
   const L = G.minhasCond || [], r = resumoConduta(L);
@@ -1468,6 +1691,7 @@ ${L.length ? `<div class="scroll"><table><thead><tr><th>Aberto em</th><th>Sobre<
 <td>${r.status === 'pendente' ? '<span class="note">aguardando o coordenador</span>' : `${esc(r.decisao || '')}${r.valor_novo ? `<br><span class="note">novo valor: ${esc(valRec(r, r.valor_novo))}</span>` : ''}`}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 function bindCursoAluno() {
+  bindReacao();
   $$('[data-cien]').forEach(b => b.onclick = async () => { try { await run(async () => must(await sb.rpc('dar_ciencia', { p_id: b.dataset.cien })), 'Ciência registrada.') } catch (e) { return } await reload() });
   const fr = $('#fRec');
   if (fr) fr.onsubmit = async e => {

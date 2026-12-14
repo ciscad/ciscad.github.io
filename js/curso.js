@@ -162,3 +162,89 @@ export function resumoConduta(regs) {
   const gravissima = val.some(r => r.natureza === 'gravissima');
   return { pontos, gravissima, desligar: gravissima || pontos >= 100, registros: val.length };
 }
+
+// ---------------------------------------------------------------------------
+// Encerramento: situação final, objetivos do PPC, avaliação de reação
+// ---------------------------------------------------------------------------
+export const CURSO_NOME = 'Curso de Implantação e Sustentação do Sinesp CAD (CISCAD)';
+export const CARGA_TOTAL = 40;
+// PPC v3.11, itens 3.1 e 3.2
+export const OBJ_GERAL = 'Capacitar profissionais de segurança pública para integrar as equipes locais de implantação e sustentação do Sinesp CAD em suas instituições, tornando-os aptos a configurar, operar, ensinar e sustentar a solução e a atuar como referência técnica junto à Senasp e às unidades locais.';
+export const OBJ_ESPEC = [
+  'preparar gestores operacionais para traduzir as regras de funcionamento da central em configurações do sistema;',
+  'capacitar administradores funcionais para configurar e manter a estrutura da central e exercer a função de Gestor de Sistema Organizacional (GSO), designando e mantendo vinculadores e vinculando usuários aos sistemas do Sinesp, como o Sinesp CAD, o Sinesp+ e o Sinesp SOS;',
+  'formar facilitadores locais para conduzir, de forma padronizada, o treinamento de atendentes, despachantes e supervisores;',
+  'estruturar o suporte local (Nível 2), qualificando o diagnóstico e o escalonamento de demandas aos demais níveis de suporte;',
+  'preparar pontos focais institucionais para atuar como referência técnica do Sinesp CAD junto à Senasp e às unidades locais ou aos municípios geridos;',
+  'promover a segurança da informação e a proteção de dados pessoais no uso da solução;',
+  'capacitar os participantes a consultar painéis e extrair dados básicos;',
+  'apresentar, em caráter informativo, as possibilidades de integração do Sinesp CAD;',
+  'reduzir a dependência das instituições em relação à Senasp nas atividades rotineiras de implantação e sustentação;',
+  'preparar a base de profissionais que poderão, posteriormente, ingressar no CMCAD.'];
+
+// situação final do discente, para a relação de discentes e o relatório final
+// m: matrícula; notas: {comp: pontos}; freq: resumoFreq; encerrado: a turma já terminou
+export function situacaoFinal(m, notas, freq, encerrado) {
+  if (m.situacao !== 'ativa') return /^A pedido/i.test(m.desligamento || '') ? 'Desistente' : 'Desligado';
+  if (freq && freq.lancados > 0 && freq.lancados === freq.turnos && freq.horasFalta >= freq.total) return 'Ausente';
+  const s = situacaoNotas(notas, { freqReprovado: !!(freq && freq.reprovado && encerrado) });
+  return s.k === 'aprov' ? 'Aprovado' : s.k === 'reprov' ? 'Reprovado' : s.k === 'rec' ? 'Em recuperação' : 'Em andamento';
+}
+
+// período por extenso a partir de datas ISO: "12 de novembro de 2026", "04 a 05 de novembro de 2026", "07, 09, 10 e 11 de novembro de 2026"
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+export function periodoExtenso(isos) {
+  const L = [...new Set(isos)].sort(); if (!L.length) return '';
+  const p = s => { const [y, m, d] = s.split('-'); return { y, m: +m, d } };
+  const a = p(L[0]), b = p(L[L.length - 1]);
+  if (L.length === 1) return `${a.d} de ${MESES[a.m - 1]} de ${a.y}`;
+  // seguidos: nenhum dia útil faltando entre o primeiro e o último
+  let seguidos = true;
+  for (let t = Date.parse(L[0] + 'T12:00:00Z'); t <= Date.parse(L[L.length - 1] + 'T12:00:00Z'); t += 864e5) { const d = new Date(t), iso = d.toISOString().slice(0, 10); if (d.getUTCDay() % 6 && !L.includes(iso)) { seguidos = false; break } }
+  if (a.m === b.m && a.y === b.y) {
+    if (seguidos) return `${a.d} a ${b.d} de ${MESES[a.m - 1]} de ${a.y}`;
+    const ds = L.map(x => p(x).d); return `${ds.slice(0, -1).join(', ')} e ${ds[ds.length - 1]} de ${MESES[a.m - 1]} de ${a.y}`;
+  }
+  return `${a.d} de ${MESES[a.m - 1]}${a.y !== b.y ? ' de ' + a.y : ''} a ${b.d} de ${MESES[b.m - 1]} de ${b.y}`;
+}
+export const dataExtenso = iso => periodoExtenso([iso]);
+
+// avaliação de reação (modelo Senasp usado no CMCAD; sem o nome, porque o PPC 12.3.1 pede questionário sem identificação)
+const ESC5 = (f) => [['5', `5- Muito ${f}`], ['4', `4- ${f[0].toUpperCase() + f.slice(1)}`], ['3', '3- Regular'], ['2', '2- Ruim'], ['1', '1- Muito ruim']];
+export const REACAO = [
+  { k: 'inst', t: 'Instituição', tipo: 'opcao', op: ['Corpo de Bombeiros Militar', 'Guarda Municipal', 'Perícia Criminal', 'Polícia Civil', 'Polícia Federal', 'Polícia Militar', 'Polícia Penal Estadual', 'Polícia Penal Federal', 'Polícia Rodoviária Federal', 'Outra'] },
+  { k: 'cargo', t: 'Cargo/posto/graduação', tipo: 'texto' },
+  { k: 'escol', t: 'Escolaridade', tipo: 'opcao', op: ['Ensino fundamental completo', 'Ensino médio completo', 'Ensino superior completo', 'Especialização', 'Mestrado', 'Doutorado', 'Outra'] },
+  { k: 'sexo', t: 'Sexo', tipo: 'opcao', op: ['Feminino', 'Masculino'] },
+  { k: 'etnia', t: 'Etnia', tipo: 'opcao', op: ['Amarela', 'Branca', 'Indígena', 'Parda', 'Preta'] },
+  { k: 'estrutura', t: 'Como você avalia a estrutura física do curso? (sala de aula, laboratório, biblioteca, sala de convivência etc.)', tipo: 'escala', op: ESC5('boa') },
+  { k: 'coord', t: 'Como você avalia a coordenação do curso?', tipo: 'escala', op: ESC5('boa') },
+  { k: 'logistica', t: 'Como você avalia o apoio logístico prestado?', tipo: 'escala', op: ESC5('bom') },
+  { k: 'carga', t: 'Avalie a adequação da carga horária ao desenvolvimento do curso.', tipo: 'escala', op: ESC5('boa') },
+  { k: 'conteudos', t: 'Como você avalia os conteúdos desenvolvidos, considerando a contribuição para sua atuação profissional?', tipo: 'escala', op: ESC5('bom') },
+  { k: 'metodologia', t: 'Avalie a metodologia utilizada, considerando a contribuição para seu processo de construção de aprendizagem.', tipo: 'escala', op: ESC5('boa') },
+  { k: 'recursos', t: 'Como você avalia os recursos didáticos utilizados (slides, apostilas, textos, referências e outros) para auxiliar na sua aprendizagem?', tipo: 'escala', op: ESC5('bom') },
+  { k: 'dominio', t: 'Avalie o domínio dos conteúdos trabalhados pelos docentes das disciplinas abaixo.', tipo: 'matriz' },
+  { k: 'relacao', t: 'Avalie a relação entre docentes e discentes nas disciplinas abaixo, considerando o favorecimento para o processo de ensino e aprendizagem.', tipo: 'matriz' },
+  { k: 'forma', t: 'Avalie a forma como os conteúdos foram desenvolvidos pelos docentes nas disciplinas abaixo, considerando a viabilização da compreensão e aprendizagem.', tipo: 'matriz' },
+  { k: 'docentes', t: 'Em relação à atuação dos docentes, alguma situação a registrar?', tipo: 'longo' },
+  { k: 'palavra', t: 'Expresse em uma palavra sua percepção e/ou experiência no curso.', tipo: 'texto' },
+  { k: 'positivos', t: 'Registre os pontos positivos do curso.', tipo: 'longo' },
+  { k: 'aprimorar', t: 'Registre os pontos a serem aprimorados no curso.', tipo: 'longo' }];
+export const DISC_REACAO = DISC.filter(d => d.c !== 'P');   // a palestra não é disciplina (PPC 8.3)
+
+// consolida as respostas: contagem por opção, média das escalas e listas de texto
+export function resumoReacao(resps) {
+  const out = {};
+  for (const q of REACAO) {
+    if (q.tipo === 'opcao' || q.tipo === 'escala') {
+      const cont = Object.fromEntries(q.op.map(o => [Array.isArray(o) ? o[0] : o, 0]));
+      resps.forEach(r => { const v = r[q.k]; if (v != null && v in cont) cont[v]++ });
+      const n = Object.values(cont).reduce((a, b) => a + b, 0);
+      out[q.k] = { cont, n, media: q.tipo === 'escala' && n ? Object.entries(cont).reduce((a, [k, c]) => a + +k * c, 0) / n : null };
+    } else if (q.tipo === 'matriz') {
+      out[q.k] = Object.fromEntries(DISC_REACAO.map(d => { const vs = resps.map(r => r[q.k]?.[d.c]).filter(v => v); return [d.c, { n: vs.length, media: vs.length ? vs.reduce((a, b) => a + +b, 0) / vs.length : null, cont: Object.fromEntries(['5', '4', '3', '2', '1'].map(k => [k, vs.filter(v => String(v) === k).length])) }] }));
+    } else out[q.k] = resps.map(r => (r[q.k] || '').trim()).filter(Boolean);
+  }
+  return out;
+}

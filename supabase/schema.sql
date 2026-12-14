@@ -120,6 +120,8 @@ create table if not exists public.candidatos (
   unique (turma_id, user_id),
   unique (turma_id, cpf)
 );
+-- data de nascimento (relação de discentes do modelo Senasp)
+alter table public.candidatos add column if not exists nascimento date;
 create index if not exists candidatos_turma on public.candidatos (turma_id);
 
 -- Documentos enviados (o arquivo fica no Storage)
@@ -538,10 +540,12 @@ begin
   if length(v_cpf) <> 11 then raise exception 'CPF inválido.'; end if;
   if jsonb_array_length(coalesce(p->'papeis','[]'::jsonb)) = 0 then raise exception 'Marque ao menos um papel.'; end if;
 
-  insert into candidatos as x (turma_id, user_id, nome, cpf, email, telefone, cargo, matricula, instituicao, unidade, municipio,
+  if nullif(p->>'nascimento','') is null then raise exception 'Informe a data de nascimento.'; end if;
+  if (p->>'nascimento')::date not between date '1940-01-01' and current_date - interval '16 years' then raise exception 'Data de nascimento inválida.'; end if;
+  insert into candidatos as x (turma_id, user_id, nome, cpf, nascimento, email, telefone, cargo, matricula, instituicao, unidade, municipio,
     chefe, chefe_email, papeis, chefia, chefia_ciente, disponibilidade, situacao_central, registro_atual, experiencia_despacho,
     habilidades, uso_ferramentas, ja_fez, plano)
-  values (t.id, auth.uid(), trim(p->>'nome'), v_cpf, lower(trim(p->>'email')), trim(p->>'telefone'), trim(p->>'cargo'),
+  values (t.id, auth.uid(), trim(p->>'nome'), v_cpf, (p->>'nascimento')::date, lower(trim(p->>'email')), trim(p->>'telefone'), trim(p->>'cargo'),
     nullif(trim(p->>'matricula'),''), p->>'instituicao', trim(p->>'unidade'), trim(p->>'municipio'),
     trim(p->>'chefe'), lower(trim(p->>'chefe_email')),
     array(select jsonb_array_elements_text(p->'papeis')), p->>'chefia', coalesce((p->>'chefia_ciente')::boolean,false),
@@ -549,7 +553,7 @@ begin
     coalesce(p->'habilidades','{}'::jsonb), nullif(trim(p->>'uso_ferramentas'),''),
     array(select jsonb_array_elements_text(coalesce(p->'ja_fez','[]'::jsonb))), nullif(trim(p->>'plano'),''))
   on conflict (turma_id, user_id) do update set
-    nome = excluded.nome, cpf = excluded.cpf, email = excluded.email, telefone = excluded.telefone, cargo = excluded.cargo,
+    nome = excluded.nome, cpf = excluded.cpf, nascimento = excluded.nascimento, email = excluded.email, telefone = excluded.telefone, cargo = excluded.cargo,
     matricula = excluded.matricula, instituicao = excluded.instituicao, unidade = excluded.unidade, municipio = excluded.municipio,
     chefe = excluded.chefe, chefe_email = excluded.chefe_email, papeis = excluded.papeis, chefia = excluded.chefia,
     chefia_ciente = excluded.chefia_ciente, disponibilidade = excluded.disponibilidade, situacao_central = excluded.situacao_central,
@@ -1110,3 +1114,103 @@ drop policy if exists docs_coord_rec on storage.objects;
 create policy docs_coord_rec on storage.objects for select to authenticated
   using (bucket_id = 'documentos' and exists (
     select 1 from public.recursos r where r.doc_caminho = name and public.eh_coord(public.turma_da_matricula(r.matricula_id))));
+
+-- o candidato informa ou corrige a data de nascimento a qualquer momento (quem se inscreveu antes do campo existir)
+drop function if exists public.salvar_nascimento(uuid, date);
+create or replace function public.salvar_nascimento(p_turma uuid, p_data date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_data is null or p_data not between date '1940-01-01' and current_date - interval '16 years' then raise exception 'Data de nascimento inválida.'; end if;
+  update candidatos set nascimento = p_data, atualizado_em = now() where turma_id = p_turma and user_id = auth.uid();
+  if not found then raise exception 'Inscrição não encontrada.'; end if;
+end $$;
+revoke all on function public.salvar_nascimento(uuid, date) from public, anon;
+grant execute on function public.salvar_nascimento(uuid, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Encerramento: relatórios de atividade e relatório final (modelos do SEI)
+-- tipo 'docente' (um por docente e disciplina), 'coordenador' e 'final' (um por turma)
+-- ---------------------------------------------------------------------
+create table if not exists public.relatorios (
+  id             uuid primary key default gen_random_uuid(),
+  turma_id       uuid not null references public.turmas(id) on delete cascade,
+  tipo           text not null check (tipo in ('docente','coordenador','final')),
+  disc           text not null default '',
+  autor          uuid not null references auth.users(id),
+  dados          jsonb not null default '{}'::jsonb,
+  concluido      boolean not null default false,
+  atualizado_em  timestamptz not null default now()
+);
+create unique index if not exists relatorios_um on public.relatorios (turma_id, tipo, disc,
+  (case when tipo = 'docente' then autor else '00000000-0000-0000-0000-000000000000'::uuid end));
+alter table public.relatorios enable row level security;
+drop policy if exists rel_le on public.relatorios;
+create policy rel_le on public.relatorios for select to authenticated
+  using (public.eh_cis() or public.eh_coord(turma_id) or autor = auth.uid());
+
+-- grava um relatório. Docente: só o da sua disciplina; coordenador e final: coordenador da turma ou CIS
+drop function if exists public.salvar_relatorio(uuid, text, text, jsonb, boolean);
+create or replace function public.salvar_relatorio(p_turma uuid, p_tipo text, p_disc text, p_dados jsonb, p_concluido boolean default false) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v uuid;
+begin
+  if p_tipo = 'docente' then
+    if not (coalesce(p_disc,'') = any(disc_docente(p_turma))) then raise exception 'Você não é docente desta disciplina na turma.'; end if;
+    insert into relatorios (turma_id, tipo, disc, autor, dados, concluido) values (p_turma, 'docente', p_disc, auth.uid(), coalesce(p_dados,'{}'), coalesce(p_concluido,false))
+    on conflict (turma_id, tipo, disc, (case when tipo = 'docente' then autor else '00000000-0000-0000-0000-000000000000'::uuid end))
+    do update set dados = excluded.dados, concluido = excluded.concluido, atualizado_em = now() returning id into v;
+  elsif p_tipo in ('coordenador','final') then
+    if not (eh_cis() or eh_coord(p_turma)) then raise exception 'Só a coordenação do curso grava este relatório.'; end if;
+    insert into relatorios (turma_id, tipo, disc, autor, dados, concluido) values (p_turma, p_tipo, '', auth.uid(), coalesce(p_dados,'{}'), coalesce(p_concluido,false))
+    on conflict (turma_id, tipo, disc, (case when tipo = 'docente' then autor else '00000000-0000-0000-0000-000000000000'::uuid end))
+    do update set dados = excluded.dados, concluido = excluded.concluido, atualizado_em = now() returning id into v;
+  else raise exception 'Tipo de relatório inválido.';
+  end if;
+  return v;
+end $$;
+revoke all on function public.salvar_relatorio(uuid, text, text, jsonb, boolean) from public, anon;
+grant execute on function public.salvar_relatorio(uuid, text, text, jsonb, boolean) to authenticated;
+
+-- fotos do mural (documentos/<user_id>/relatorios/...): CIS e coordenador da turma abrem
+drop policy if exists docs_rel_le on storage.objects;
+create policy docs_rel_le on storage.objects for select to authenticated
+  using (bucket_id = 'documentos' and name like '%/relatorios/%' and exists (
+    select 1 from public.relatorios r where r.tipo = 'final' and (public.eh_cis() or public.eh_coord(r.turma_id))
+      and exists (select 1 from jsonb_array_elements(coalesce(r.dados->'fotos','[]'::jsonb)) f where f->>'caminho' = name)));
+
+-- ---------------------------------------------------------------------
+-- Avaliação de reação (PPC 12.3): sem identificação. A resposta fica em reacoes, sem usuário e só com a data;
+-- reacao_feita guarda apenas quem já respondeu, para não responder duas vezes.
+-- ---------------------------------------------------------------------
+create table if not exists public.reacoes (
+  id        uuid primary key default gen_random_uuid(),
+  turma_id  uuid not null references public.turmas(id) on delete cascade,
+  respostas jsonb not null,
+  data      date not null default current_date
+);
+create table if not exists public.reacao_feita (
+  turma_id  uuid not null references public.turmas(id) on delete cascade,
+  user_id   uuid not null references auth.users(id) on delete cascade,
+  primary key (turma_id, user_id)
+);
+alter table public.reacoes enable row level security;
+alter table public.reacao_feita enable row level security;
+drop policy if exists reac_le on public.reacoes;
+create policy reac_le on public.reacoes for select to authenticated using (public.eh_cis() or public.eh_coord(turma_id));
+drop policy if exists reacf_le on public.reacao_feita;
+create policy reacf_le on public.reacao_feita for select to authenticated using (user_id = auth.uid() or public.eh_cis() or public.eh_coord(turma_id));
+
+drop function if exists public.enviar_reacao(uuid, jsonb);
+create or replace function public.enviar_reacao(p_turma uuid, p_resp jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare t turmas;
+begin
+  if not exists (select 1 from matriculas where turma_id = p_turma and user_id = auth.uid() and situacao = 'ativa') then raise exception 'Só alunos matriculados respondem a avaliação de reação.'; end if;
+  select * into t from turmas where id = p_turma;
+  if current_date < t.fim then raise exception 'A avaliação de reação abre no último dia do curso (%).', to_char(t.fim,'DD/MM/YYYY'); end if;
+  if exists (select 1 from reacao_feita where turma_id = p_turma and user_id = auth.uid()) then raise exception 'Você já respondeu a avaliação de reação.'; end if;
+  insert into reacao_feita (turma_id, user_id) values (p_turma, auth.uid());
+  insert into reacoes (turma_id, respostas) values (p_turma, coalesce(p_resp,'{}'::jsonb));
+end $$;
+revoke all on function public.enviar_reacao(uuid, jsonb) from public, anon;
+grant execute on function public.enviar_reacao(uuid, jsonb) to authenticated;
