@@ -47,14 +47,13 @@
   1. Lista de turmas abertas.
   2. Login ou criação de conta (e-mail e senha).
   3. Cinco etapas: Inscrição, Documentos (requisitos 14.1 a 14.7 do PPC), Teste, Entrevista (escolhe um horário livre) e Resultado.
-- **CIS/Sinesp:** sete etapas.
+- **CIS/Sinesp:** seis etapas.
   1. Criar e editar turma: lista de turmas com editar, abrir/fechar e excluir (só sem inscritos), mais as instituições.
-  2. Avaliar pré-qualificação: conferência, correção da narrativa e respostas de B e C.
+  2. Avaliar pré-qualificação: conferência, correção da narrativa, respostas de B e C e quadro da nota (total e partes) junto do resultado. Correção da parte A feita com um gabarito de outro tamanho fica pendente até ser refeita. **Segunda chance:** para quem ficou inapto ou deixou o tempo esgotar sem enviar todas as partes, a CIS libera nova tentativa (RPC `nova_tentativa(p_cand, p_motivo)`): a tentativa anterior vai para a tabela `tentativas`, o teste recomeça do zero e a pré-qualificação volta a "Aguardando".
   3. Marcar agenda: calendário semanal; clicar no bloco para editar.
   4. Entrevistas e resultado: ficha com 3 dimensões, níveis 0/1/2, apto se não houver 0 e a soma for de pelo menos 4. Publicar e exportar CSV.
   5. Teste: áudio e gabarito da parte A, com até 12 elementos que dividem 30 pontos.
-  6. Equipe.
-  7. Usuários cadastrados: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação.
+  6. Usuários e equipe: todas as contas da página (lidas de `auth.users` pela RPC `listar_usuarios()`, que só responde à CIS), com tipo, inscrições por turma, situação da pré-qualificação, último acesso e confirmação do e-mail. Tem busca, filtros e exportação CSV; o nome da turma abre a inscrição na pré-qualificação. A coluna Equipe define o perfil (avaliador ou CIS/Sinesp) pela RPC `definir_perfil`; não há mais aba separada de equipe.
 - **Avaliador:** só a etapa de entrevistas, e só dos horários atribuídos a ele.
 - **Teste:**
   - **A. Registro de chamado:** tela no padrão do Sinesp CAD. Narrativa de 30 pontos, natureza de 6 e perguntas de 4. Depois do áudio, o candidato tem 60 s para concluir.

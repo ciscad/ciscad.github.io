@@ -68,7 +68,7 @@ const CSV = ['dataHoraRegistroChamadoUTC,bairro,naturezaInicialDescricao,nrProto
 
 /* ======================= estado ======================= */
 const G = { turmas: [], minhas: [], pend: null, audio: null, user: null, perfil: null, turma: null, inst: [], minutos: 15, step: 0, me: null, slotsCand: [], resultado: null,
-  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
+  cands: [], sel: null, horarios: [], equipe: [], usuarios: [], tent: [], uFiltro: { q: '', tipo: '', pend: false }, gab: {}, recovery: false, authTab: 'entrar' };
 
 /* ======================= utilidades ======================= */
 const fmt = d => { const [y, m, dd] = String(d || '').split('-'); return dd ? `${dd}/${m}/${y}` : (d || '') };
@@ -151,6 +151,7 @@ async function loadCand() {
     sb.from('documentos').select('*').eq('candidato_id', r.id).then(must),
     sb.from('conferencias').select('*').eq('candidato_id', r.id).then(must)]);
   G.me = toC(r, t, docs, confs);
+  try { G.me.tent = must(await sb.from('tentativas').select('em').eq('candidato_id', r.id)).length } catch (e) { G.me.tent = 0 }
   G.slotsCand = must(await sb.rpc('horarios_disponiveis', { p_turma: G.turma.id }));
   const meu = G.slotsCand.find(s => s.meu); if (meu) { G.me.slot = meu.inicio; G.me.slotId = meu.id }
   G.resultado = must(await sb.rpc('meu_resultado', { p_turma: G.turma.id }));
@@ -173,6 +174,7 @@ async function loadEquipe() {
     G.equipe = must(await sb.from('perfis').select('*').order('papel').order('email'));
     const gab = must(await sb.from('gabarito').select('*'));
     G.gab = Object.fromEntries(gab.map(g => [g.chave, g.valor]));
+    try { G.tent = must(await sb.from('tentativas').select('*').order('em')) } catch (e) { G.tent = [] }
     try { G.usuarios = must(await sb.rpc('listar_usuarios')) || []; G.uErro = null } catch (e) { G.usuarios = []; G.uErro = errMsg(e) }
   }
   if (!G.cands.some(c => c.id === G.sel)) G.sel = G.cands[0]?.id || null;
@@ -296,18 +298,19 @@ ${CARTILHA_URL ? `<a class="btn ghost" href="${CARTILHA_URL}" download><i class=
 <details><summary><b>Passo a passo rápido</b></summary><ol>${PRE_PASSOS.map(x => `<li>${x}</li>`).join('')}</ol></details>
 <label class="checks" style="margin-top:8px"><input type="checkbox" id="preOk" ${c.decl.pre ? 'checked' : ''}> Já enviei o pré-cadastro para aprovação</label></div>`;
 
+const audKey = c => 'ciscad-audio-' + c.id + '-' + (c.teste.t0 || '');
 const mk = ok => ok == null ? '' : ok ? '<span class="mk ok"><i class="fas fa-check"></i> Certo</span>' : '<span class="mk no"><i class="fas fa-xmark"></i> Errado</span>';
 const fimTeste = c => c.teste.a !== null && c.teste.b !== null && c.teste.c !== null;
 function teste(c) {
   const t = c.teste;
   if (!t.t0) return `<section class="card intro"><h2>Teste prático de habilidades</h2>
-<p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte. Mínimo de 60 pontos no total, somado à conferência dos documentos.</p>
+${c.tent ? `<p class="pill ok" style="white-space:normal">A CIS/Sinesp liberou uma nova tentativa do teste (${c.tent + 1}ª). Ela vale do zero: faça as três partes de novo.</p>` : ''}<p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte. Mínimo de 60 pontos no total, somado à conferência dos documentos.</p>
 <ul><li><b>A. Registro de chamado</b> (40 pontos, cerca de 2 minutos): ouvir um chamado e registrá-lo numa tela parecida com a do Sinesp CAD. O áudio toca uma só vez; use fone de ouvido.</li>
 <li><b>B. Leitura de mapa</b> (30 pontos, cerca de 5 minutos): localizar chamados no mapa e escolher a região de atuação e a viatura mais próxima.</li>
 <li><b>C. Planilha</b> (30 pontos, cerca de 8 minutos): baixar uma planilha em Excel e responder três perguntas usando filtros.</li></ul>
 <p class="note">O relógio começa quando você clicar abaixo e não para se você fechar a página. Ao fim do tempo, as partes não enviadas ficam sem pontos. Faça num computador, com Excel ou outro programa de planilhas instalado.</p>
 ${c.inscrito ? '<div class="row"><button class="btn red" id="iniciar"><i class="fas fa-stopwatch"></i> Iniciar o teste agora</button></div>' : '<p class="pill no">Faça a inscrição primeiro.</p>'}</section>`;
-  const audioUsado = t.a === null && sessionStorage.getItem('ciscad-audio-' + c.id) === '1';
+  const audioUsado = t.a === null && sessionStorage.getItem(audKey(c)) === '1';
   return `<section class="card"><h2>Teste prático de habilidades</h2><p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte.</p>
 ${fimTeste(c) ? `<div class="row"><div class="timer">00:00</div><span class="pill ok">Teste enviado. Pontos automáticos: B ${t.b} de 30 · C ${t.c} de 30. A parte A é corrigida pela CIS/Sinesp.</span></div>` : `<div class="row"><div class="timer" id="clock">${G.minutos}:00</div><span class="note">Tempo total do teste, contado desde o início. Cada parte enviada não pode ser enviada de novo.</span></div>`}</section>
 <section class="card"><h2>A. Registro de chamado <span class="note">40 pontos</span></h2>
@@ -393,7 +396,7 @@ async function sendA() {
   const c = G.me, a = readA();
   $$('[data-a]').forEach(e => e.disabled = true);
   try { await run(async () => must(await sb.rpc('enviar_parte_a', { p_turma: G.turma.id, p_texto: a.texto, p_natureza: a.nat, p_fato: a.fato, p_checks: a.chk })), 'Parte A enviada.') } catch (e) { }
-  sessionStorage.removeItem('ciscad-audio-' + c.id);
+  sessionStorage.removeItem(audKey(c));
   await reload();
 }
 function enableA() {
@@ -410,7 +413,7 @@ async function playA() {
   const big = (lbl, t, sub, pct, hot) => { $('#bigLbl').textContent = lbl; $('#bigT').textContent = t; $('#bigS').textContent = sub; $('#bigBar').style.width = pct + '%'; $('#bigBox').classList.toggle('hot', !!hot) };
   au.onloadedmetadata = () => { total = Math.round(au.duration) || total };
   try { await au.play() } catch (e) { btn.disabled = false; st.textContent = 'Não foi possível tocar o áudio. Verifique o som do computador e clique de novo.'; return }
-  sessionStorage.setItem('ciscad-audio-' + c.id, '1');
+  sessionStorage.setItem(audKey(c), '1');
   t0 = Date.now(); enableA(); st.textContent = 'Áudio tocando.'; btn.remove();
   const iv = sI(() => { if (done) return; const e = (Date.now() - t0) / 1000; ck.textContent = `${mmss(Math.min(e, total))} / ${mmss(total)}`; big('Tempo do áudio', mmss(Math.min(e, total)), 'de ' + mmss(total), Math.min(100, e / total * 100)) }, 250);
   const finish = () => {
@@ -501,12 +504,12 @@ function validCPF(v) {
 
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
 const isCis = () => G.perfil === 'cis';
-const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'], ['teste', 'Teste: áudio e gabarito', 'fa-headphones'], ['equipe', 'Equipe CIS/Sinesp', 'fa-users-gear'], ['usuarios', 'Usuários cadastrados', 'fa-address-book']];
+const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'], ['teste', 'Teste: áudio e gabarito', 'fa-headphones'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
 function abaInfo(k) {
   const L = G.cands;
   return { turma: `${G.inst.length} instituições`, pre: `${L.filter(c => !c.pre).length} a avaliar · ${L.length} inscritos`, agenda: `${G.horarios.filter(h => !h.candidato_id).length} livres · ${G.horarios.length} horários`,
-    entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: G.audio ? 'áudio enviado' : 'áudio padrão', equipe: `${G.equipe.length} pessoas`, usuarios: `${G.usuarios.length} contas` }[k] || '';
+    entrev: `${L.filter(c => c.pre === 'apto' && !fichaRes(c)).length} a avaliar${G.turma.resultado_publicado ? ' · publicado' : ''}`, teste: G.audio ? 'áudio enviado' : 'áudio padrão', equipe: `${G.equipe.length} pessoas`, usuarios: `${G.usuarios.length} contas · ${G.equipe.length} na equipe` }[k] || '';
 }
 function equipeView() {
   stopAll();
@@ -521,7 +524,6 @@ ${abas.length > 1 ? `<nav class="steps abas" aria-label="Etapas da CIS/Sinesp" s
   else if (G.aba === 'agenda') html += agendaCard();
   else if (G.aba === 'entrev') { const aptos = G.cands.filter(c => c.pre === 'apto'); const s2 = aptos.find(c => c.id === G.sel); html += tabela(aptos, 'entrev', isCis() ? 'Entrevistas e resultado final' : 'Seus entrevistados', 'Só aparecem os aptos na pré-qualificação. Clique num candidato para preencher a ficha da entrevista.', isCis()) + (s2 ? detail(s2, 'entrev') : '') }
   else if (G.aba === 'teste') html += testeCard();
-  else if (G.aba === 'equipe') html += equipeCard();
   else if (G.aba === 'usuarios') html += usuariosCard();
   $('#app').innerHTML = html;
   $$('[data-aba]').forEach(b => b.onclick = () => { G.aba = b.dataset.aba; render(); window.scrollTo(0, 0) });
@@ -531,7 +533,7 @@ function tabela(list, modo, titulo, dica, pub) {
   const t = G.turma;
   return `<section class="card"><h2>${esc(titulo)}</h2><p class="lead">${list.length} candidato(s) · ${G.cands.filter(c => c.pre === 'apto').length} aptos na pré-qualificação · ${G.cands.filter(c => finalRes(c) === 'apto').length} aptos no resultado final · ${t.vagas} vagas. ${esc(dica)}</p>
 ${list.length ? `<div class="scroll"><table><thead><tr><th>Candidato</th><th>Papel</th>${modo === 'pre' ? '<th>Docs</th><th>Teste</th><th>Pré-qualificação</th>' : '<th>Teste</th><th>Entrevista</th><th>Ficha</th><th>Final</th>'}</tr></thead><tbody>
-${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b><br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}</tr>` }).join('')}
+${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b>${tentDe(c.id).length ? ` <span class="pill idle">${tentDe(c.id).length + 1}ª tentativa</span>` : ''}<br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}</tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhum candidato nesta etapa ainda.</p>'}
 ${pub ? `<div class="row"><button class="btn ${t.resultado_publicado ? 'ghost' : 'red'}" id="pub">${t.resultado_publicado ? 'Resultado publicado · desfazer' : 'Publicar resultado final'}</button><button class="btn ghost" id="exp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>` : ''}</section>`;
 }
@@ -543,6 +545,17 @@ function placar(c) {
   const st = tt == null ? ['idle', 'Total sai quando as três partes estiverem pontuadas'] : tt >= 60 ? ['ok', 'Atingiu o mínimo de 60 pontos'] : ['no', 'Abaixo do mínimo de 60 pontos'];
   return `<div class="placar ${st[0]}"><div class="ptot"><span>Total do teste</span><b>${tt == null ? '–' : String(tt).replace('.', ',')}<small> / 100</small></b><em>${st[1]}</em></div>
 ${parte('A. Registro de chamado', a, 40, faltaA)}${parte('B. Mapa', t.b, 30, t.t0 ? 'não enviada' : 'não iniciada')}${parte('C. Planilha', t.c, 30, t.t0 ? 'não enviada' : 'não iniciada')}</div>`;
+}
+const tentDe = id => (G.tent || []).filter(t => t.candidato_id === id);
+const tempoEsgotado = c => !!c.teste.t0 && Date.now() > c.teste.t0 + (G.minutos + 1) * 60e3;
+const podeNovaTent = c => c.pre !== 'apto' && (c.pre === 'inapto' || (tempoEsgotado(c) && !fimTeste(c)));
+function segundaChance(c) {
+  const ts = tentDe(c.id), num = ts.length + 1;
+  const hist = ts.length ? `<p class="note">Esta é a ${num}ª tentativa do teste. Anteriores: ${ts.map((t, i) => { const x = t.teste || {}; const pts = ['b_pontos', 'c_pontos'].map(k => x[k] == null ? '–' : String(x[k]).replace('.', ',')); return `${i + 1}ª em ${esc(fmtDT(x.iniciado_em || t.em))} (A ${x.a_enviado_em ? 'enviada' : 'não enviada'} · B ${pts[0]} · C ${pts[1]}${t.pre_status ? ' · ' + ({ apto: 'apto', inapto: 'inapto', pendencia: 'pendência' }[t.pre_status]) : ''}), liberada em ${esc(fmtDT(t.em))}${t.motivo ? ': ' + esc(t.motivo) : ''}` }).join('; ')}.</p>` : '';
+  if (!podeNovaTent(c)) return hist;
+  const porque = c.pre === 'inapto' ? 'Inapto na pré-qualificação.' : 'O tempo do teste esgotou sem o envio de todas as partes.';
+  return `${hist}<div class="warnbox amber" style="margin-top:12px"><p style="margin:0 0 8px"><i class="fas fa-rotate-right"></i> <b>Segunda chance.</b> ${porque} A CIS/Sinesp pode liberar uma nova tentativa: o teste volta ao início (as três partes) e a pré-qualificação volta para "Aguardando". A tentativa atual fica guardada no histórico. Avise o candidato.</p>
+<div class="row" style="margin:0;align-items:end"><label style="flex:1 1 300px">Motivo (registro interno)<input type="text" id="ntMotivo" placeholder="Ex.: queda de energia durante o teste"></label><button type="button" class="btn red" id="ntLib"><i class="fas fa-rotate-right"></i> Liberar ${num + 1}ª tentativa</button></div></div>`;
 }
 function detail(c, modo) {
   const tt = total(c), a = scoreA(c); const sug = c.papeis.includes(NENHUM) || (tt != null && tt < 60) ? 'inapto' : docsOk(c) && tt != null ? 'apto' : 'pendencia';
@@ -561,7 +574,7 @@ ${cis && modo === 'pre' ? respostasBC(c) : ''}
 ${cis && modo === 'pre' ? `<h3>Resultado da pré-qualificação</h3>${placar(c)}<p class="note">Sugestão pelos dados: ${pill(sug)}</p>` : placar(c)}
 ${cis && modo === 'pre' ? `
 <div class="row">${['apto', 'pendencia', 'inapto'].map(s => `<button class="btn ${c.pre === s ? '' : 'ghost'}" data-pre="${s}">${{ apto: 'Apto', pendencia: 'Pendência', inapto: 'Inapto' }[s]}</button>`).join('')}</div>
-<label class="full" style="margin-top:10px">Motivo (aparece para o candidato e vai à instituição)<input type="text" id="motivo" value="${esc(c.motivo)}"></label>` : ''}
+<label class="full" style="margin-top:10px">Motivo (aparece para o candidato e vai à instituição)<input type="text" id="motivo" value="${esc(c.motivo)}"></label>${segundaChance(c)}` : ''}
 ${modo !== 'entrev' ? '' : `<h3>Ficha da entrevista ${c.slot ? `<span class="note">${esc(fmtDT(c.slot))}</span>` : ''}</h3>
 ${c.pre !== 'apto' ? '<p class="note">Disponível para candidatos aptos na pré-qualificação.</p>' : DIMS.map(d => `<div class="dim"><div><b>${d.t}</b><ol>${d.q.map(q => `<li>${esc(q)}</li>`).join('')}</ol>
 <label style="margin-top:8px">Justificativa<input type="text" data-j="${d.k}" value="${esc(c.ficha.j[d.k] || '')}"></label></div>
@@ -651,13 +664,6 @@ function instCard() {
 <div class="checks">${G.inst.map(i => `<span class="pill idle" style="display:inline-flex;gap:8px;align-items:center">${esc(i.nome)}<button class="btn ghost" style="min-height:32px;padding:2px 10px" data-rm="${i.id}" aria-label="Remover ${esc(i.nome)}">Remover</button></span>`).join('')}</div>
 <form id="fI" class="row"><label style="flex:1 1 260px">Nova instituição<input type="text" id="novaInst" placeholder="Ex.: Polícia Militar do Tocantins – COPOM"></label><button class="btn">Incluir</button></form></section>`
 }
-function equipeCard() {
-  return `<section class="card"><h2>Equipe</h2><p class="lead">Quem tem perfil aqui não se inscreve como candidato. A pessoa precisa criar a conta na página antes de ser incluída.</p>
-<div class="scroll"><table class="equipe"><thead><tr><th>E-mail</th><th>Nome</th><th>Perfil</th><th></th></tr></thead><tbody>
-${G.equipe.map(p => `<tr><td>${esc(p.email)}</td><td>${esc(p.nome || '')}</td><td>${p.papel === 'cis' ? 'CIS/Sinesp' : 'Avaliador'}</td><td>${p.user_id === G.user.id ? '<span class="note">você</span>' : `<button class="btn ghost" style="min-height:32px;padding:2px 10px" data-rmperfil="${esc(p.email)}">Remover</button>`}</td></tr>`).join('')}
-</tbody></table></div>
-<form id="fP" class="grid" style="margin-top:10px"><label>E-mail<input type="email" id="pEmail" required></label><label>Nome<input type="text" id="pNome"></label><label>Perfil<select id="pPapel"><option value="avaliador">Avaliador</option><option value="cis">CIS/Sinesp</option></select></label><div class="full row"><button class="btn">Incluir na equipe</button></div></form></section>`
-}
 function novaTurmaCard() {
   return `<section class="card"><h2>Nova turma</h2><form id="fNT" class="grid"><label>Nome<input type="text" id="ntNome" placeholder="Ex.: Turma 02/2027" required></label><label>Local<input type="text" id="ntLocal" placeholder="Ex.: Brasília/DF"></label>
 <label>Forma de execução<select id="ntForma"><option>Presencial</option><option>Presencial mediada por tecnologia</option></select></label><label>Vagas<input type="number" id="ntVag" min="1" max="25" value="25"></label>
@@ -746,6 +752,7 @@ function bindEquipe(c) {
     $$('[data-el]').forEach(x => x.onchange = saveA);
     const ad = $('#aDesc'); if (ad) ad.onchange = saveA;
     $$('[data-pre]').forEach(b => b.onclick = () => upd(async () => must(await sb.from('candidatos').update({ pre_status: b.dataset.pre, pre_motivo: $('#motivo').value.trim() || null }).eq('id', c.id)), 'Pré-qualificação salva.'));
+    ($('#ntLib') || {}).onclick = () => { if (!confirm(`Liberar nova tentativa do teste para ${c.nome}? As respostas e notas atuais vão para o histórico e o teste recomeça do zero.`)) return; upd(async () => must(await sb.rpc('nova_tentativa', { p_cand: c.id, p_motivo: $('#ntMotivo').value.trim() || null })), 'Nova tentativa liberada. Avise o candidato.') };
     ($('#motivo') || {}).onchange = e => upd(async () => must(await sb.from('candidatos').update({ pre_motivo: e.target.value.trim() || null }).eq('id', c.id)), 'Motivo salvo.');
   }
   const saveF = () => { const niveis = {}, just = {}; DIMS.forEach(d => { niveis[d.k] = $(`[data-dim="${d.k}"]`)?.value ?? ''; just[d.k] = $(`[data-j="${d.k}"]`)?.value.trim() ?? '' }); return upd(async () => must(await sb.from('entrevistas').upsert({ candidato_id: c.id, niveis, justificativas: just, atualizado_em: new Date().toISOString(), atualizado_por: G.user.id })), 'Ficha salva.') };
@@ -766,25 +773,35 @@ function usuariosLinhas() {
   return L.length ? L.map(u => `<tr><td><b>${esc(u.nome || '—')}</b><br><span class="note">${esc(u.email)}</span>${u.cpf ? `<br><span class="note">CPF ${esc(cpfFmt(u.cpf))}</span>` : ''}</td>
 <td>${esc(uTipo(u))}${u.instituicao ? `<br><span class="note">${esc(u.instituicao)}</span>` : ''}</td>
 <td>${(u.inscricoes || []).map(i => `<div class="uinsc"><button type="button" class="linkbtn" data-ir="${esc(i.turma_id)}" data-cand="${esc(i.candidato_id)}" title="Abrir na pré-qualificação">${esc(i.turma)}</button> ${pill(i.pre)}</div>`).join('') || '<span class="note">—</span>'}</td>
-<td class="n">${esc(fmtDT(u.criado_em))}</td><td class="n">${u.ultimo_acesso ? esc(fmtDT(u.ultimo_acesso)) : '<span class="note">Nunca entrou</span>'}</td>
-<td>${u.confirmado_em ? pill('apto', 'Confirmado') : pill('pendencia', 'Não confirmado')}</td></tr>`).join('')
+<td><span class="note">Criada</span> ${esc(fmtDT(u.criado_em))}<br><span class="note">Último acesso</span> ${u.ultimo_acesso ? esc(fmtDT(u.ultimo_acesso)) : '<span class="note">nunca entrou</span>'}</td>
+<td>${u.confirmado_em ? pill('apto', 'Confirmado') : pill('pendencia', 'Não confirmado')}</td>
+<td>${u.user_id === G.user.id ? '<span class="note">você (CIS/Sinesp)</span>' : `<select data-perfil="${esc(u.user_id)}" aria-label="Perfil de ${esc(u.nome || u.email)}" style="min-width:130px">${[['', 'Não'], ['avaliador', 'Avaliador'], ['cis', 'CIS/Sinesp']].map(([v, l]) => `<option value="${v}" ${(u.papel || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</td></tr>`).join('')
     : '<tr><td colspan="6" class="note">Nenhum usuário com esses filtros.</td></tr>';
 }
 function usuariosCard() {
   const U = G.usuarios, f = G.uFiltro, n = t => U.filter(u => uTipo(u) === t).length;
-  return `<section class="card"><h2>Usuários cadastrados</h2><p class="lead">Todas as contas criadas na página, de todas as turmas: ${U.length} no total · ${n('Candidato')} candidatos · ${n('Sem inscrição')} sem inscrição · ${n('CIS/Sinesp') + n('Avaliador')} da equipe · ${U.filter(u => !u.confirmado_em).length} com e-mail não confirmado. Clique no nome da turma para abrir a inscrição na pré-qualificação.</p>
+  return `<section class="card"><h2>Usuários e equipe</h2><p class="lead">Todas as contas criadas na página, de todas as turmas: ${U.length} no total · ${n('Candidato')} candidatos · ${n('Sem inscrição')} sem inscrição · ${n('CIS/Sinesp') + n('Avaliador')} da equipe · ${U.filter(u => !u.confirmado_em).length} com e-mail não confirmado. Clique no nome da turma para abrir a inscrição na pré-qualificação.</p>
+<p class="note"><i class="fas fa-users-gear"></i> Na coluna <b>Equipe</b>, defina quem é avaliador ou da CIS/Sinesp. Quem é da equipe não se inscreve como candidato; o avaliador só vê as entrevistas dos horários atribuídos a ele. Para incluir alguém, peça que a pessoa crie a conta na página: ela aparece aqui.</p>
 <div class="row" style="align-items:end"><label style="flex:2 1 260px">Buscar<input type="search" id="uBusca" value="${esc(f.q)}" placeholder="Nome, e-mail, CPF, instituição ou turma"></label>
 <label style="flex:1 1 180px">Tipo<select id="uTipo">${['', 'Candidato', 'Sem inscrição', 'CIS/Sinesp', 'Avaliador'].map(t => `<option value="${t}" ${f.tipo === t ? 'selected' : ''}>${t || 'Todos'}</option>`).join('')}</select></label>
 <label class="checks" style="flex:1 1 200px"><input type="checkbox" id="uPend" ${f.pend ? 'checked' : ''}> Só e-mail não confirmado</label>
 <button type="button" class="btn ghost" id="uExp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>
 ${G.uErro ? `<p class="pill no">Não foi possível carregar os usuários: ${esc(G.uErro)}</p>` : ''}<p class="note" id="uConta"></p>
-<div class="scroll"><table><thead><tr><th>Usuário</th><th>Tipo</th><th>Inscrições e pré-qualificação</th><th>Conta criada</th><th>Último acesso</th><th>E-mail</th></tr></thead><tbody id="uBody"></tbody></table></div></section>`;
+<div class="scroll"><table><thead><tr><th>Usuário</th><th>Tipo</th><th>Inscrições e pré-qualificação</th><th>Conta</th><th>E-mail</th><th>Equipe</th></tr></thead><tbody id="uBody"></tbody></table></div></section>`;
 }
 function bindUsuarios() {
   const body = $('#uBody'); if (!body) return;
   const pinta = () => {
     body.innerHTML = usuariosLinhas();
     $$('[data-ir]').forEach(b => b.onclick = async () => { G.aba = 'pre'; G.sel = b.dataset.cand; await escolher(b.dataset.ir) });
+    $$('[data-perfil]').forEach(sel => sel.onchange = async () => {
+      const u = G.usuarios.find(x => x.user_id === sel.dataset.perfil), papel = sel.value || null;
+      const nome = papel === 'cis' ? 'CIS/Sinesp' : papel === 'avaliador' ? 'avaliador' : null;
+      const aviso = papel ? ((u.inscricoes || []).length ? `${u.nome || u.email} tem inscrição como candidato. Como ${nome}, deixa de ver a área do candidato (pode voltar pelo botão "Entrar como aluno"). Continuar?` : `Tornar ${u.nome || u.email} ${nome}?`) : `Tirar ${u.nome || u.email} da equipe? A pessoa volta a ser candidata.`;
+      if (!confirm(aviso)) { sel.value = u.papel || ''; return }
+      try { await run(async () => must(await sb.rpc('definir_perfil', { p_email: u.email, p_papel: papel, p_nome: u.nome || null })), papel ? 'Equipe atualizada.' : 'Removido da equipe.') } catch (e) { sel.value = u.papel || ''; return }
+      await loadEquipe(); render();
+    });
   };
   $('#uBusca').oninput = e => { G.uFiltro.q = e.target.value; pinta() };
   $('#uTipo').onchange = e => { G.uFiltro.tipo = e.target.value; pinta() };

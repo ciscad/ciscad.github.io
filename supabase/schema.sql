@@ -712,3 +712,57 @@ where not exists (select 1 from public.turmas);
 -- A partir daí, a própria página (área CIS/Sinesp > Equipe) inclui
 -- outros membros da CIS e os avaliadores.
 -- ---------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------
+-- Segunda chance (só CIS): nova tentativa do teste para quem ficou inapto
+-- na pré-qualificação ou deixou o tempo esgotar sem enviar todas as
+-- partes. A tentativa anterior fica guardada em "tentativas"; o teste e a
+-- pré-qualificação voltam ao início, e o candidato refaz o teste.
+-- ---------------------------------------------------------------------
+create table if not exists public.tentativas (
+  id            bigserial primary key,
+  candidato_id  uuid not null references public.candidatos(id) on delete cascade,
+  teste         jsonb not null,        -- a linha de "testes" como estava
+  pre_status    text,
+  pre_motivo    text,
+  motivo        text,                  -- por que a CIS liberou a nova tentativa
+  por           uuid references auth.users(id),
+  em            timestamptz not null default now()
+);
+create index if not exists tentativas_cand on public.tentativas (candidato_id);
+alter table public.tentativas enable row level security;
+drop policy if exists tent_cis on public.tentativas;
+drop policy if exists tent_proprio on public.tentativas;
+create policy tent_cis on public.tentativas for select to authenticated using (public.eh_cis());
+-- o candidato vê que recebeu nova tentativa (só os próprios registros)
+create policy tent_proprio on public.tentativas for select to authenticated
+  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
+
+drop function if exists public.nova_tentativa(uuid, text);
+create or replace function public.nova_tentativa(p_cand uuid, p_motivo text default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare c candidatos; t testes; esgotado boolean; incompleto boolean; n int;
+begin
+  if not eh_cis() then raise exception 'Apenas a CIS/Sinesp libera nova tentativa.'; end if;
+  select * into c from candidatos where id = p_cand for update;
+  if not found then raise exception 'Candidato não encontrado.'; end if;
+  if c.pre_status = 'apto' then raise exception 'O candidato já está apto na pré-qualificação.'; end if;
+  select * into t from testes where candidato_id = p_cand for update;
+  esgotado   := t.iniciado_em is not null and now() > t.iniciado_em + make_interval(mins => minutos_teste() + 1);
+  incompleto := t.a_enviado_em is null or t.b_enviado_em is null or t.c_enviado_em is null;
+  if c.pre_status is distinct from 'inapto' and not (esgotado and incompleto) then
+    raise exception 'A nova tentativa é para quem ficou inapto ou deixou o tempo do teste esgotar sem enviar todas as partes.';
+  end if;
+  insert into tentativas (candidato_id, teste, pre_status, pre_motivo, motivo, por)
+  values (p_cand, coalesce(to_jsonb(t), '{}'::jsonb), c.pre_status, c.pre_motivo, nullif(trim(p_motivo), ''), auth.uid());
+  update testes set iniciado_em = null, a_texto = null, a_natureza = null, a_fato = null, a_checks = null, a_auto = null,
+    a_enviado_em = null, a_elementos = null, a_desconto = 0, b_respostas = null, b_pontos = null, b_enviado_em = null,
+    c_respostas = null, c_pontos = null, c_enviado_em = null
+  where candidato_id = p_cand;
+  update candidatos set pre_status = null, pre_motivo = null, atualizado_em = now() where id = p_cand;
+  select count(*) into n from tentativas where candidato_id = p_cand;
+  perform registrar_evento(p_cand, 'nova_tentativa', jsonb_build_object('tentativa', n + 1, 'motivo', p_motivo));
+  return n + 1;   -- número da tentativa que começa agora
+end $$;
+revoke all on function public.nova_tentativa(uuid, text) from public, anon;
+grant execute on function public.nova_tentativa(uuid, text) to authenticated;
