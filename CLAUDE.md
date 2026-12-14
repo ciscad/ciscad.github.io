@@ -34,7 +34,7 @@
 
 ## Identidade visual
 - Inspirada no Sinesp / Ambiente de Treinamento: fonte Titillium Web; azul-marinho `#0C326F`, azul-petróleo `#16597B`, laranja `#F47920` (ação), verde (marca e apto), cinza-azulado `#76868E`; topo branco, fundo em degradê azul, cartões brancos com sombra, rodapé cinza. Fica no bloco "IDENTIDADE" no fim do `css/app.css`.
-- A marca é do CISCAD (selo verde com ícone e a sigla). **Não usar o símbolo do Sinesp**: a página pede e-mail e senha fora do domínio do governo e não pode ser confundida com o login do Sinesp. A tela de login avisa para não usar a senha do Sinesp Segurança nem a do gov.br.
+- Topo: logotipo do Sinesp (`assets/sinesp-marca.png`, 127×38, tirado do Sinesp Segurança; usar no tamanho original para não borrar) e a sigla CISCAD. Enquanto a página estiver fora das soluções do Sinesp, a tela de login avisa para não usar a senha do Sinesp Segurança nem a do gov.br; quando migrar para o Sinesp, com o mesmo login, esse aviso sai.
 
 ## Regras de segurança, que não devem ser quebradas
 - **Escrita do candidato:** o candidato só grava por funções RPC `security definer`, que recebem `p_turma`:
