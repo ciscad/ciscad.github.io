@@ -404,3 +404,7 @@ nav.steps.abas button{display:flex;flex-direction:column;justify-content:flex-st
 nav.steps.abas button b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 nav.steps.abas button span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
 @media(max-width:600px){nav.steps.abas{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}nav.steps.abas button span{display:none}nav.steps.abas button{min-height:48px}}
+
+/* administrador master: ações de exclusão */
+.btn.xdel{color:#B42318;border-color:#F3C2BD}.btn.xdel:hover{background:#FEF3F2}
+.zona{margin-top:16px;padding:12px 14px;border:1px dashed #F3C2BD;border-radius:10px;background:#FFFBFA}.zona h3{margin:0 0 4px;color:#B42318;font-size:15px}

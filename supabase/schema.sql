@@ -42,7 +42,7 @@ do $$ begin
 end $$;
 alter table public.perfis drop constraint if exists perfis_papeis_check;
 alter table public.perfis add constraint perfis_papeis_check
-  check (cardinality(papeis) > 0 and papeis <@ array['cis','avaliador','coordenador','docente']);
+  check (cardinality(papeis) > 0 and papeis <@ array['master','cis','avaliador','coordenador','docente']);
 
 create or replace function public.tem_papel(p text) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -52,6 +52,14 @@ create or replace function public.eh_cis() returns boolean
 language sql stable security definer set search_path = public as $$ select tem_papel('cis') $$;
 create or replace function public.eh_avaliador() returns boolean
 language sql stable security definer set search_path = public as $$ select tem_papel('avaliador') $$;
+-- administrador master: exclui candidatos e alunos (mesmo matriculados), exclui turma com alunos
+-- e zera turma. Sempre tem também o papel cis. Só um master dá ou tira o papel de master.
+create or replace function public.eh_master() returns boolean
+language sql stable security definer set search_path = public as $$ select tem_papel('master') $$;
+-- primeiro master: o dono do projeto (só quando ainda não há nenhum)
+update public.perfis set papeis = array(select distinct x from unnest(papeis || array['master','cis']) x order by x)
+ where lower(email) = 'natanael.oliveirabm@gmail.com'
+   and not exists (select 1 from public.perfis where 'master' = any(papeis));
 
 -- ---------------------------------------------------------------------
 -- Turma e instituições atendidas
@@ -750,8 +758,13 @@ begin
   select id into u from auth.users where lower(email) = lower(trim(p_email));
   if u is null then raise exception 'Essa pessoa ainda não criou conta na página. Peça que ela crie a conta e tente de novo.'; end if;
   select coalesce(array_agg(distinct x order by x), '{}') into v from unnest(coalesce(p_papeis, '{}')) x where x is not null;
-  if not v <@ array['cis','avaliador','coordenador','docente'] then raise exception 'Papel inválido.'; end if;
+  if not v <@ array['master','cis','avaliador','coordenador','docente'] then raise exception 'Papel inválido.'; end if;
+  if ('master' = any(v)) <> coalesce((select 'master' = any(papeis) from perfis where user_id = u), false) and not eh_master() then
+    raise exception 'Só o administrador master dá ou tira o papel de administrador master.';
+  end if;
+  if 'master' = any(v) and not 'cis' = any(v) then v := array(select distinct x from unnest(v || array['cis']) x order by x); end if;
   if u = auth.uid() and not 'cis' = any(v) then raise exception 'Você não pode tirar o próprio papel de CIS/Sinesp.'; end if;
+  if u = auth.uid() and eh_master() and not 'master' = any(v) then raise exception 'Você não pode tirar o próprio papel de administrador master.'; end if;
   if cardinality(v) = 0 then
     delete from perfis where user_id = u;
   else
@@ -787,7 +800,7 @@ end $$;
 
 -- permissões das funções
 revoke execute on all functions in schema public from public, anon, authenticated;
-grant execute on function public.eh_cis(), public.eh_avaliador(), public.meu_candidato(uuid),
+grant execute on function public.eh_cis(), public.eh_avaliador(), public.eh_master(), public.meu_candidato(uuid),
   public.salvar_inscricao(jsonb), public.salvar_declaracoes(uuid,jsonb), public.registrar_documento(uuid,text,text,text),
   public.minutos_teste(), public.iniciar_teste(uuid), public.enviar_parte_a(uuid,text,text,text,int[]), public.enviar_parte_b(uuid,jsonb),
   public.enviar_parte_c(uuid,jsonb), public.horarios_disponiveis(uuid), public.agendar_entrevista(uuid), public.meu_resultado(uuid),
@@ -1218,3 +1231,116 @@ begin
 end $$;
 revoke all on function public.enviar_reacao(uuid, jsonb) from public, anon;
 grant execute on function public.enviar_reacao(uuid, jsonb) to authenticated;
+
+
+-- =====================================================================
+-- Exclusões e reset (administrador master)
+-- Regra: a CIS exclui turma enquanto ninguém estiver matriculado nela;
+-- matriculado não sai da turma (pode ser desligado, reprovado etc.).
+-- Só o administrador master exclui turma com alunos, exclui candidato ou
+-- aluno (tira o nome da lista) e zera uma turma. Tudo fica na auditoria.
+-- Pelo SQL Editor (sem usuário logado) as travas não valem.
+-- =====================================================================
+create or replace function public.trava_exclusao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or eh_master() then return old; end if;
+  if tg_table_name = 'turmas' and exists (select 1 from matriculas where turma_id = old.id) then
+    raise exception 'A turma tem alunos matriculados e não pode mais ser excluída. Só o administrador master pode.';
+  elsif tg_table_name = 'candidatos' and exists (select 1 from matriculas where candidato_id = old.id) then
+    raise exception 'Quem já foi matriculado não sai da turma (pode ser desligado). Só o administrador master pode excluir.';
+  elsif tg_table_name = 'matriculas' then
+    raise exception 'Matrícula não pode ser excluída. Use o desligamento. Só o administrador master pode excluir.';
+  end if;
+  return old;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['turmas','candidatos','matriculas'] loop
+    execute format('drop trigger if exists trava_exclusao on public.%I', t);
+    execute format('create trigger trava_exclusao before delete on public.%I for each row execute function public.trava_exclusao()', t);
+  end loop;
+end $$;
+
+-- arquivos (bucket documentos) ligados a um conjunto de candidatos, para a página apagar depois
+create or replace function public.arquivos_de(p_cands uuid[]) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(distinct c), '{}') from (
+    select caminho c from documentos where candidato_id = any(p_cands)
+    union all select f.doc_caminho from frequencias f join matriculas m on m.id = f.matricula_id where m.candidato_id = any(p_cands)
+    union all select r.doc_caminho from recursos r join matriculas m on m.id = r.matricula_id where m.candidato_id = any(p_cands)
+  ) x where c is not null
+$$;
+revoke all on function public.arquivos_de(uuid[]) from public, anon, authenticated;
+
+-- excluir um candidato ou aluno (com tudo o que é dele na turma). Devolve os arquivos a apagar.
+create or replace function public.excluir_candidato(p_cand uuid, p_motivo text) returns text[]
+language plpgsql security definer set search_path = public as $$
+declare c candidatos; arq text[]; mat boolean;
+begin
+  if not eh_master() then raise exception 'Só o administrador master exclui candidatos e alunos.'; end if;
+  if coalesce(trim(p_motivo), '') = '' then raise exception 'Informe o motivo da exclusão.'; end if;
+  select * into c from candidatos where id = p_cand;
+  if not found then raise exception 'Candidato não encontrado.'; end if;
+  arq := arquivos_de(array[p_cand]);
+  mat := exists (select 1 from matriculas where candidato_id = p_cand);
+  perform registrar_evento(p_cand, 'excluir_candidato', jsonb_build_object('motivo', trim(p_motivo), 'nome', c.nome, 'email', c.email,
+    'turma_id', c.turma_id, 'matriculado', mat, 'candidato', to_jsonb(c)));
+  delete from reacao_feita where turma_id = c.turma_id and user_id = c.user_id;
+  delete from candidatos where id = p_cand;   -- leva teste, documentos, entrevista, matrícula, frequência, notas, conduta e recursos
+  return arq;
+end $$;
+
+-- excluir turma: CIS enquanto não há matriculados; master sempre
+create or replace function public.excluir_turma(p_turma uuid, p_motivo text default null) returns text[]
+language plpgsql security definer set search_path = public as $$
+declare t turmas; arq text[]; n int; nm int;
+begin
+  if not eh_cis() then raise exception 'Só a CIS/Sinesp exclui turmas.'; end if;
+  select * into t from turmas where id = p_turma;
+  if not found then raise exception 'Turma não encontrada.'; end if;
+  select count(*) into nm from matriculas where turma_id = p_turma;
+  if nm > 0 and not eh_master() then raise exception 'A turma tem alunos matriculados e não pode mais ser excluída. Só o administrador master pode.'; end if;
+  if nm > 0 and coalesce(trim(p_motivo), '') = '' then raise exception 'Informe o motivo da exclusão.'; end if;
+  select count(*) into n from candidatos where turma_id = p_turma;
+  arq := arquivos_de(array(select id from candidatos where turma_id = p_turma));
+  perform registrar_evento(null, 'excluir_turma', jsonb_build_object('motivo', nullif(trim(coalesce(p_motivo, '')), ''), 'turma', to_jsonb(t),
+    'inscritos', n, 'matriculados', nm));
+  delete from turmas where id = p_turma;
+  return arq;
+end $$;
+
+-- zerar turma: apaga inscritos, alunos, agenda, relatórios e avaliação de reação;
+-- mantém os dados da turma, instituições, teste (áudio e gabarito), QTS e instrutores
+create or replace function public.zerar_turma(p_turma uuid, p_motivo text) returns text[]
+language plpgsql security definer set search_path = public as $$
+declare t turmas; arq text[]; n int; nm int;
+begin
+  if not eh_master() then raise exception 'Só o administrador master zera uma turma.'; end if;
+  if coalesce(trim(p_motivo), '') = '' then raise exception 'Informe o motivo.'; end if;
+  select * into t from turmas where id = p_turma;
+  if not found then raise exception 'Turma não encontrada.'; end if;
+  select count(*) into n from candidatos where turma_id = p_turma;
+  select count(*) into nm from matriculas where turma_id = p_turma;
+  arq := arquivos_de(array(select id from candidatos where turma_id = p_turma))
+      || coalesce((select array_agg(x) from relatorios r,
+           lateral (select r.dados->'assinado'->>'caminho' x union all select f->>'caminho' from jsonb_array_elements(coalesce(r.dados->'fotos', '[]')) f) y
+           where r.turma_id = p_turma and x is not null), '{}');
+  perform registrar_evento(null, 'zerar_turma', jsonb_build_object('motivo', trim(p_motivo), 'turma_id', p_turma, 'turma', t.nome,
+    'inscritos', n, 'matriculados', nm));
+  delete from candidatos where turma_id = p_turma;
+  delete from horarios where turma_id = p_turma;
+  delete from relatorios where turma_id = p_turma;
+  delete from reacoes where turma_id = p_turma;
+  delete from reacao_feita where turma_id = p_turma;
+  update turmas set resultado_publicado = false where id = p_turma;
+  return arq;
+end $$;
+
+grant execute on function public.excluir_candidato(uuid,text), public.excluir_turma(uuid,text), public.zerar_turma(uuid,text) to authenticated;
+
+-- o master apaga do bucket os arquivos de quem foi excluído
+drop policy if exists docs_master_del on storage.objects;
+create policy docs_master_del on storage.objects for delete to authenticated
+  using (bucket_id = 'documentos' and (select public.eh_master()));

@@ -124,9 +124,9 @@ const finalRes = c => c.recFinal ? c.recFinal : c.pre === 'inapto' ? 'inapto' : 
 /* ======================= carga de dados ======================= */
 const TKEY = 'ciscad-turma', MKEY = 'ciscad-modo';
 const staff = () => !!G.perfil && !G.asAluno;
-const PAPEL_NOME = { cis: 'CIS/Sinesp', avaliador: 'Avaliador', coordenador: 'Coordenador', docente: 'Docente' };
+const PAPEL_NOME = { master: 'Administrador master', cis: 'CIS/Sinesp', avaliador: 'Avaliador', coordenador: 'Coordenador', docente: 'Docente' };
 const tem = r => (G.papeis || []).includes(r);
-const PAPEIS_EQ = ['cis', 'avaliador', 'coordenador', 'docente'];
+const PAPEIS_EQ = ['master', 'cis', 'avaliador', 'coordenador', 'docente'];
 const papeisTxt = ps => PAPEIS_EQ.filter(r => (ps || []).includes(r)).map(r => PAPEL_NOME[r]).join(' + ');
 // coordenador/docente sem CIS nem avaliador: só as turmas em que foi designado
 const ehEquipeCurso = () => staff() && !tem('cis') && !tem('avaliador') && (tem('coordenador') || tem('docente'));
@@ -198,7 +198,7 @@ async function loadEquipe() {
     opc(sb.from('matriculas').select('*, frequencias(*), notas(*), condutas(*), recursos(*)').eq('turma_id', tid)),
     opc(sb.from('relatorios').select('*').eq('turma_id', tid)),
     opc(sb.from('reacoes').select('*').eq('turma_id', tid)),
-    cis ? Promise.all([q(sb.from('candidatos').select('turma_id')), opc(sb.from('instituicoes').select('turma_id,nome')), q(sb.from('perfis').select('*').order('email')),
+    cis ? Promise.all([q(sb.from('candidatos').select('turma_id')), opc(sb.from('matriculas').select('turma_id')), opc(sb.from('instituicoes').select('turma_id,nome')), q(sb.from('perfis').select('*').order('email')),
       q(sb.from('gabarito').select('*')), q(sb.from('gabarito_turma').select('chave,valor').eq('turma_id', tid)), opc(sb.from('tentativas').select('*').order('em')),
       sb.rpc('listar_usuarios').then(r => r)]) : null]);
   G.horarios = hors;
@@ -213,8 +213,9 @@ async function loadEquipe() {
   if (cis) {
     G.recSel = cands.flatMap(r => r.recursos_selecao || []).sort((a, b) => a.em.localeCompare(b.em));
     G.cands.forEach(c => { const f = G.recSel.filter(r => r.candidato_id === c.id && r.etapa === 'final' && r.decisao === 'deferido').pop(); c.recFinal = f ? f.resultado_novo : null });
-    const [todos, inst, equipe, gab, gabT, tent, usu] = glob;
+    const [todos, matsT, inst, equipe, gab, gabT, tent, usu] = glob;
     G.contagem = todos.reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
+    G.contMat = (matsT || []).reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
     G.instTodas = inst || []; G.equipe = equipe; G.tent = tent || [];
     G.gabPadrao = Object.fromEntries(gab.map(g => [g.chave, g.valor])); G.gabTurma = Object.fromEntries(gabT.map(g => [g.chave, g.valor])); G.gab = { ...G.gabPadrao, ...G.gabTurma };
     if (G.qtsEd?.turma !== tid || !G.qtsEd?.sujo) G.qtsEd = { turma: tid, sujo: false, q: JSON.parse(JSON.stringify(G.qts)) };
@@ -580,6 +581,19 @@ function validCPF(v) {
 
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
 const isCis = () => tem('cis');
+const isMaster = () => tem('master');
+// apaga do bucket os arquivos de quem foi excluído (o banco devolve os caminhos); falha aqui não desfaz a exclusão
+async function apagaArqs(paths) { if (paths && paths.length) { try { await sb.storage.from('documentos').remove(paths) } catch (e) { } } }
+// excluir candidato ou aluno: só o administrador master
+async function excluirCand(id) {
+  const c = G.cands.find(x => x.id === id); if (!c) return;
+  const mat = (G.mats || []).some(m => m.candidato_id === id);
+  const motivo = prompt(`EXCLUIR ${c.nome} da ${G.turma.nome}?\n\n${mat ? 'Esta pessoa já está MATRICULADA. ' : ''}Some da lista de inscritos${mat ? ', da matrícula, da frequência, das notas, da conduta e dos recursos' : ''}. Os documentos enviados são apagados. A conta de acesso continua existindo. Não dá para desfazer.\n\nMotivo (fica na auditoria):`, '');
+  if (motivo === null) return;
+  if (!motivo.trim()) { toast('Informe o motivo para excluir.', 'err'); return }
+  try { const arq = await run(async () => must(await sb.rpc('excluir_candidato', { p_cand: id, p_motivo: motivo.trim() })), `${c.nome} foi excluído(a).`); await apagaArqs(arq) } catch (e) { return }
+  if (G.sel === id) G.sel = null; G.slotSel = null; await reload();
+}
 const ABAS_CIS = [['turma', 'Criar e editar turma', 'fa-calendar-plus'], ['teste', 'Teste da turma', 'fa-headphones'], ['pre', 'Avaliar pré-qualificação', 'fa-clipboard-check'], ['agenda', 'Marcar agenda', 'fa-calendar-days'], ['entrev', 'Entrevistas e resultado', 'fa-user-check'],
   ['qts', 'QTS', 'fa-table-cells'], ['instr', 'Instrutores', 'fa-chalkboard-user'], ['selec', 'Selecionados', 'fa-list-check'], ['freq', 'Frequência', 'fa-user-clock'], ['notas', 'Notas', 'fa-star-half-stroke'], ['conduta', 'Conduta', 'fa-scale-balanced'], ['recursos', 'Recursos', 'fa-gavel'], ['encerr', 'Encerramento', 'fa-flag-checkered'], ['relat', 'Meu relatório', 'fa-file-signature'], ['usuarios', 'Usuários e equipe', 'fa-users-gear']];
 const ABAS_AVAL = [['entrev', 'Entrevistas', 'fa-user-check']];
@@ -639,8 +653,8 @@ ${nav}<div class="row" style="margin:0"><button class="btn ghost" id="atu" type=
 function tabela(list, modo, titulo, dica, pub) {
   const t = G.turma;
   return `<section class="card"><h2>${esc(titulo)}</h2><p class="lead">${list.length} candidato(s) · ${G.cands.filter(c => c.pre === 'apto').length} aptos na pré-qualificação · ${G.cands.filter(c => finalRes(c) === 'apto').length} aptos no resultado final · ${t.vagas} vagas. ${esc(dica)}</p>
-${list.length ? `<div class="scroll"><table><thead><tr><th>Candidato</th><th>Papel</th>${modo === 'pre' ? '<th>Docs</th><th>Teste</th><th>Pré-qualificação</th><th>Nova tentativa</th>' : '<th>Teste</th><th>Entrevista</th><th>Ficha</th><th>Final</th>'}</tr></thead><tbody>
-${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b><br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td><td>${podeNovaTent(c) ? `<button type="button" class="btn ghost mini" data-nt="${c.id}" title="Liberar nova tentativa do teste"><i class="fas fa-rotate-right"></i> Liberar ${tentDe(c.id).length + 2}ª</button>` : ''}${tentDe(c.id).length ? `${podeNovaTent(c) ? '<br>' : ''}<span class="note">${tentDe(c.id).length + 1}ª tentativa</span>` : podeNovaTent(c) ? '' : '<span class="note">–</span>'}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}</tr>` }).join('')}
+${list.length ? `<div class="scroll"><table><thead><tr><th>Candidato</th><th>Papel</th>${modo === 'pre' ? '<th>Docs</th><th>Teste</th><th>Pré-qualificação</th><th>Nova tentativa</th>' : '<th>Teste</th><th>Entrevista</th><th>Ficha</th><th>Final</th>'}${isMaster() ? '<th>Excluir</th>' : ''}</tr></thead><tbody>
+${list.map(c => { const tt = total(c); const teste = tt == null ? (c.teste.a != null && (!c.teste.aOk || aDefasada(c)) ? 'Corrigir A' : c.teste.t0 ? 'Em andamento' : 'Não iniciado') : tt + ' pts'; return `<tr class="click ${c.id === G.sel ? 'sel' : ''}" data-id="${c.id}" tabindex="0"><td><b>${esc(c.nome)}</b><br><span class="note">${esc(c.inst)}</span></td><td>${esc(c.papeis.join(', '))}</td>${modo === 'pre' ? `<td class="n">${reqList().filter(r => c.conf[r.k]).length}/${reqList().length}</td><td class="n">${teste}</td><td>${pill(c.pre)}</td><td>${podeNovaTent(c) ? `<button type="button" class="btn ghost mini" data-nt="${c.id}" title="Liberar nova tentativa do teste"><i class="fas fa-rotate-right"></i> Liberar ${tentDe(c.id).length + 2}ª</button>` : ''}${tentDe(c.id).length ? `${podeNovaTent(c) ? '<br>' : ''}<span class="note">${tentDe(c.id).length + 1}ª tentativa</span>` : podeNovaTent(c) ? '' : '<span class="note">–</span>'}</td>` : `<td class="n">${teste}</td><td>${c.slot ? esc(fmtDT(c.slot)) : 'Não agendou'}</td><td>${pill(fichaRes(c))}</td><td>${pill(finalRes(c))}</td>`}${isMaster() ? `<td><button type="button" class="btn ghost mini xdel" data-xcand="${c.id}" title="Excluir ${esc(c.nome)} (administrador master)"><i class="fas fa-trash"></i> Excluir</button>${(G.mats || []).some(m => m.candidato_id === c.id) ? '<br><span class="note">matriculado</span>' : ''}</td>` : ''}</tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhum candidato nesta etapa ainda.</p>'}
 ${pub ? `<div class="row"><button class="btn ${t.resultado_publicado ? 'ghost' : 'red'}" id="pub">${t.resultado_publicado ? 'Resultado publicado · desfazer' : 'Publicar resultado final'}</button><button class="btn ghost" id="exp"><i class="fas fa-file-csv"></i> Exportar planilha</button></div>` : ''}</section>`;
 }
@@ -749,16 +763,17 @@ function turmasListCard() {
   const hoje = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
   const st = x => !x.ativa ? ['idle', 'Fechada'] : hoje > x.inscricoes_ate ? ['wait', 'Inscrições encerradas'] : ['ok', 'Inscrições abertas'];
   return `<section class="card"><div class="row" style="margin:0;justify-content:space-between"><h2 style="margin:0">Turmas</h2><button type="button" class="btn red" id="novaT2"><i class="fas fa-plus"></i> Nova turma</button></div>
-<p class="lead">"Inscrições abertas" aparece para os candidatos até o prazo. Para tirar uma turma da lista sem apagar nada, use "Fechar". Só dá para excluir turma sem inscritos.</p>
-${G.turmas.length ? `<div class="scroll"><table><thead><tr><th>Turma</th><th>Local e forma</th><th>Curso</th><th>Inscrições até</th><th>Inscritos</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
-${G.turmas.map(x => { const [k, l] = st(x), n = (G.contagem || {})[x.id] || 0; return `<tr class="${x.id === G.turma.id ? 'sel' : ''}"><td><b>${esc(x.nome)}</b>${x.id === G.turma.id ? '<br><span class="note">em edição abaixo</span>' : ''}</td><td>${esc(x.local || 'A definir')}<br><span class="note">${esc(x.forma)}</span></td><td>${fmt(x.inicio)} a ${fmt(x.fim)}</td><td>${fmt(x.inscricoes_ate)}</td><td class="n">${n}</td><td>${pill(k === 'ok' ? 'apto' : k === 'wait' ? 'pendencia' : '', l)}</td>
-<td><div class="row" style="margin:0;gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost sm" data-edt="${x.id}" title="Editar"><i class="fas fa-pen"></i> Editar</button><button type="button" class="btn ghost sm" data-tog="${x.id}">${x.ativa ? '<i class="fas fa-eye-slash"></i> Fechar' : '<i class="fas fa-eye"></i> Abrir'}</button>${n ? '' : `<button type="button" class="btn ghost sm" data-del="${x.id}" title="Excluir"><i class="fas fa-trash"></i> Excluir</button>`}</div></td></tr>` }).join('')}
+<p class="lead">"Inscrições abertas" aparece para os candidatos até o prazo. Para tirar uma turma da lista sem apagar nada, use "Fechar". Dá para excluir a turma enquanto ninguém estiver matriculado nela${isMaster() ? '; como administrador master, você pode excluir mesmo depois' : ''}.</p>
+${G.turmas.length ? `<div class="scroll"><table><thead><tr><th>Turma</th><th>Local e forma</th><th>Curso</th><th>Inscrições até</th><th>Inscritos</th><th>Matriculados</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
+${G.turmas.map(x => { const [k, l] = st(x), n = (G.contagem || {})[x.id] || 0, nm = (G.contMat || {})[x.id] || 0; return `<tr class="${x.id === G.turma.id ? 'sel' : ''}"><td><b>${esc(x.nome)}</b>${x.id === G.turma.id ? '<br><span class="note">em edição abaixo</span>' : ''}</td><td>${esc(x.local || 'A definir')}<br><span class="note">${esc(x.forma)}</span></td><td>${fmt(x.inicio)} a ${fmt(x.fim)}</td><td>${fmt(x.inscricoes_ate)}</td><td class="n">${n}</td><td class="n">${nm}</td><td>${pill(k === 'ok' ? 'apto' : k === 'wait' ? 'pendencia' : '', l)}</td>
+<td><div class="row" style="margin:0;gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost sm" data-edt="${x.id}" title="Editar"><i class="fas fa-pen"></i> Editar</button><button type="button" class="btn ghost sm" data-tog="${x.id}">${x.ativa ? '<i class="fas fa-eye-slash"></i> Fechar' : '<i class="fas fa-eye"></i> Abrir'}</button>${nm && !isMaster() ? '' : `<button type="button" class="btn ghost sm" data-del="${x.id}" title="${nm ? 'Excluir (administrador master)' : 'Excluir'}"><i class="fas fa-trash"></i> Excluir</button>`}</div></td></tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhuma turma cadastrada.</p>'}</section>`
 }
 function turmaEdicaoCard() {
   const t = G.turma;
   return `<section class="card" id="editT"><div class="edhead"><h2>Turma em edição: ${esc(t.nome)}</h2><span class="note">Escolha outra turma na tabela acima ("Editar") ou no seletor do topo.</span></div>
-<div class="duas"><div class="col">${turmaForm()}</div><div class="col">${instPainel()}</div></div></section>`;
+<div class="duas"><div class="col">${turmaForm()}</div><div class="col">${instPainel()}</div></div>
+${isMaster() ? `<div class="zona"><h3><i class="fas fa-triangle-exclamation"></i> Administrador master</h3><p class="note">Zerar apaga inscritos, alunos, agenda de entrevistas, relatórios e avaliação de reação desta turma, e mantém os dados da turma, as instituições, o teste, o QTS e os instrutores. Para excluir só uma pessoa, use a lixeira na tabela de inscritos ou de entrevistas.</p><button type="button" class="btn ghost xdel" id="zerarT"><i class="fas fa-eraser"></i> Zerar turma</button></div>` : ''}</section>`;
 }
 function turmaForm() {
   const t = G.turma;
@@ -839,7 +854,7 @@ ${linhas.map(m => `<div class="cal-t">${m % 60 === 0 ? hhmm(m) : ''}</div>${cols
 </div></div>
 ${sel ? `<div class="ed" id="edSlot"><h3 style="margin-top:0">${esc(diaSem(dayKey(sel.inicio)))}, ${fmt(dayKey(sel.inicio))} às ${hourOf(sel.inicio)} · ${selWho ? 'agendado: ' + esc(selWho.nome) : 'livre'}</h3>
 <div class="grid"><label>Data<input type="date" id="eDia" value="${dayKey(sel.inicio)}"></label><label>Hora<input type="time" id="eHora" value="${hourOf(sel.inicio)}"></label><label class="full">Avaliador<select id="eAval">${optAval(sel.avaliador_id, 'Sem avaliador')}</select></label></div>
-<div class="row"><button type="button" class="btn" id="eSalvar"><i class="fas fa-floppy-disk"></i> Salvar alteração</button>${selWho ? '<button type="button" class="btn ghost" id="eLiberar"><i class="fas fa-user-xmark"></i> Liberar (o candidato escolhe outro)</button>' : '<button type="button" class="btn ghost" id="eRemover"><i class="fas fa-trash"></i> Remover horário</button>'}<button type="button" class="btn ghost" id="eFechar">Fechar</button></div></div>` : ''}
+<div class="row"><button type="button" class="btn" id="eSalvar"><i class="fas fa-floppy-disk"></i> Salvar alteração</button>${selWho ? `<button type="button" class="btn ghost" id="eLiberar"><i class="fas fa-user-xmark"></i> Liberar (o candidato escolhe outro)</button>${isMaster() ? `<button type="button" class="btn ghost xdel" data-xcand="${selWho.id}"><i class="fas fa-trash"></i> Excluir candidato</button>` : ''}` : '<button type="button" class="btn ghost" id="eRemover"><i class="fas fa-trash"></i> Remover horário</button>'}<button type="button" class="btn ghost" id="eFechar">Fechar</button></div></div>` : ''}
 ${naSemana.length ? '' : '<p class="note" style="margin-top:10px">Nenhum horário nesta semana. Use "Anterior" e "Próxima" ou disponibilize horários acima.</p>'}</section>`
 }
 function novaTurmaCard() {
@@ -863,7 +878,22 @@ function bindEquipe(c) {
   const nt2 = $('#novaT2'); if (nt2) nt2.onclick = () => { G.novaAberta = !G.novaAberta; $('#novaBox2').hidden = !G.novaAberta; if (G.novaAberta) $('#ntNome').focus() };
   $$('[data-edt]').forEach(b => b.onclick = async () => { await escolher(b.dataset.edt); $('#editT')?.scrollIntoView({ behavior: 'smooth' }) });
   $$('[data-tog]').forEach(b => b.onclick = async () => { const x = G.turmas.find(t => t.id === b.dataset.tog); try { await run(async () => must(await sb.from('turmas').update({ ativa: !x.ativa }).eq('id', x.id)), x.ativa ? 'Turma fechada: saiu da lista de turmas abertas.' : 'Turma aberta: aparece na lista.') } catch (e) { } await loadBase(); await loadEquipe(); render() });
-  $$('[data-del]').forEach(b => b.onclick = async () => { const x = G.turmas.find(t => t.id === b.dataset.del); if (!confirm(`Excluir a ${x.nome}? Os horários e instituições dela também serão apagados. Não dá para desfazer.`)) return; try { await run(async () => must(await sb.from('turmas').delete().eq('id', x.id)), 'Turma excluída.') } catch (e) { return } if (G.turma?.id === x.id) G.turma = null; await escolher(G.turma?.id || null) });
+  $$('[data-del]').forEach(b => b.onclick = async () => {
+    const x = G.turmas.find(t => t.id === b.dataset.del), n = (G.contagem || {})[x.id] || 0, nm = (G.contMat || {})[x.id] || 0;
+    const aviso = `Excluir a ${x.nome}? ${n ? `Os ${n} inscrito(s), com documentos, testes e entrevistas, ` : 'Os dados da turma, '}os horários, as instituições, o QTS e os instrutores serão apagados${nm ? `, inclusive os ${nm} aluno(s) MATRICULADO(S), com frequência, notas, conduta e recursos` : ''}. Não dá para desfazer.`;
+    let motivo = null;
+    if (nm) { motivo = prompt(aviso + '\n\nMotivo (fica na auditoria):', ''); if (motivo === null) return; if (!motivo.trim()) { toast('Informe o motivo para excluir.', 'err'); return } }
+    else if (!confirm(aviso)) return;
+    try { const arq = await run(async () => must(await sb.rpc('excluir_turma', { p_turma: x.id, p_motivo: motivo && motivo.trim() })), 'Turma excluída.'); await apagaArqs(arq) } catch (e) { return }
+    if (G.turma?.id === x.id) G.turma = null; await loadBase(); await escolher(G.turma?.id || null) });
+  $$('[data-xcand]').forEach(b => b.onclick = e => { e.stopPropagation(); excluirCand(b.dataset.xcand) });
+  ($('#zerarT') || {}).onclick = async () => {
+    const t = G.turma, n = (G.contagem || {})[t.id] || 0, nm = (G.contMat || {})[t.id] || 0;
+    const motivo = prompt(`ZERAR a ${t.nome}?\n\nApaga ${n} inscrito(s)${nm ? ` e ${nm} aluno(s) matriculado(s)` : ''}, com documentos, testes, entrevistas, frequência, notas, conduta e recursos, além da agenda de entrevistas, dos relatórios e da avaliação de reação. Ficam os dados da turma, as instituições, o teste (áudio e gabarito), o QTS e os instrutores. Não dá para desfazer.\n\nPara confirmar, escreva o motivo (fica na auditoria):`, '');
+    if (motivo === null) return; if (!motivo.trim()) { toast('Informe o motivo.', 'err'); return }
+    if (!confirm(`Última confirmação: zerar a ${t.nome}?`)) return;
+    try { const arq = await run(async () => must(await sb.rpc('zerar_turma', { p_turma: t.id, p_motivo: motivo.trim() })), 'Turma zerada.'); await apagaArqs(arq) } catch (e) { return }
+    G.sel = null; G.slotSel = null; await loadBase(); await reload() };
   bindNovaTurma();
   $$('[data-nt]').forEach(b => b.onclick = async e => {
     e.stopPropagation();
@@ -978,7 +1008,7 @@ function usuariosLinhas() {
 <td>${(u.inscricoes || []).map(i => `<div class="uinsc"><button type="button" class="linkbtn" data-ir="${esc(i.turma_id)}" data-cand="${esc(i.candidato_id)}" title="Abrir na pré-qualificação">${esc(i.turma)}</button> ${pill(i.pre)}</div>`).join('') || '<span class="note">—</span>'}</td>
 <td><span class="note">Criada</span> ${esc(fmtDT(u.criado_em))}<br><span class="note">Último acesso</span> ${u.ultimo_acesso ? esc(fmtDT(u.ultimo_acesso)) : '<span class="note">nunca entrou</span>'}</td>
 <td>${u.confirmado_em ? pill('apto', 'Confirmado') : pill('pendencia', 'Não confirmado')}</td>
-<td><div class="upapeis" role="group" aria-label="Papéis de ${esc(u.nome || u.email)}">${PAPEIS_EQ.map(r => { const trava = r === 'cis' && u.user_id === G.user.id; return `<label class="${trava ? 'trava' : ''}" ${trava ? 'title="Você não pode tirar o próprio papel de CIS/Sinesp"' : ''}><input type="checkbox" data-papel="${r}" data-uid="${esc(u.user_id)}" ${(u.papeis || []).includes(r) ? 'checked' : ''} ${trava ? 'disabled' : ''}> ${PAPEL_NOME[r]}</label>` }).join('')}</div></td></tr>`).join('')
+<td><div class="upapeis" role="group" aria-label="Papéis de ${esc(u.nome || u.email)}">${PAPEIS_EQ.map(r => { const eu = u.user_id === G.user.id, trava = (r === 'cis' || r === 'master') && eu && (u.papeis || []).includes(r) || r === 'master' && !isMaster(); if (r === 'master' && !isMaster() && !(u.papeis || []).includes('master')) return ''; return `<label class="${trava ? 'trava' : ''}" ${trava ? `title="${r === 'master' && !eu ? 'Só o administrador master muda este papel' : 'Você não pode tirar o próprio papel'}"` : ''}><input type="checkbox" data-papel="${r}" data-uid="${esc(u.user_id)}" ${(u.papeis || []).includes(r) ? 'checked' : ''} ${trava ? 'disabled' : ''}> ${PAPEL_NOME[r]}</label>` }).join('')}</div></td></tr>`).join('')
     : '<tr><td colspan="6" class="note">Nenhum usuário com esses filtros.</td></tr>';
 }
 function usuariosCard() {
@@ -999,10 +1029,10 @@ function bindUsuarios() {
     $$('[data-ir]').forEach(b => b.onclick = async () => { G.aba = 'pre'; G.sel = b.dataset.cand; await escolher(b.dataset.ir) });
     $$('[data-papel]').forEach(cb => cb.onchange = async () => {
       const u = G.usuarios.find(x => x.user_id === cb.dataset.uid);
-      const novos = PAPEIS_EQ.filter(r => r === cb.dataset.papel ? cb.checked : (u.papeis || []).includes(r)), quem = u.nome || u.email;
+      const novos = PAPEIS_EQ.filter(r => r === cb.dataset.papel ? cb.checked : (u.papeis || []).includes(r) || r === 'cis' && cb.dataset.papel === 'master' && cb.checked), quem = u.nome || u.email;
       const aviso = !novos.length ? `Tirar ${quem} da equipe? A pessoa volta a ver só a área do candidato.`
         : !(u.papeis || []).length && (u.inscricoes || []).length ? `${quem} tem inscrição como candidato. Na equipe, passa a ver a área da equipe (e a do candidato pelo botão "Entrar como aluno"). Continuar?`
-        : cb.checked ? `Dar a ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?` : `Tirar de ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?`;
+        : cb.checked && cb.dataset.papel === 'master' ? `Dar a ${quem} o papel de Administrador master? A pessoa poderá excluir turmas com alunos, excluir candidatos e alunos e zerar turmas (e ganha também o papel CIS/Sinesp).` : cb.checked ? `Dar a ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?` : `Tirar de ${quem} o papel de ${PAPEL_NOME[cb.dataset.papel]}?`;
       if (!confirm(aviso)) { cb.checked = !cb.checked; return }
       try { await run(async () => must(await sb.rpc('definir_perfil', { p_email: u.email, p_papeis: novos, p_nome: u.nome || null })), 'Papéis atualizados.') } catch (e) { cb.checked = !cb.checked; return }
       await loadEquipe(); render();
@@ -1151,7 +1181,7 @@ ${L.length > t.vagas ? `<p class="warnbox amber"><i class="fas fa-triangle-excla
 ${L.length ? `<h3>Matrícula</h3><p class="note" style="margin:0 0 8px">Matriculado, o selecionado vira aluno da turma: entra na frequência, nas notas e na lista de presença, e ganha a etapa "Curso" na área dele. ${L.some(c => !matDe(c.id)) ? `<button type="button" class="btn red mini" id="matTodos"><i class="fas fa-user-plus"></i> Matricular os ${L.filter(c => !matDe(c.id)).length} não matriculados</button>` : ''}</p>
 <div class="scroll"><table><thead><tr><th>#</th><th>Nome completo</th><th>Cargo / Função</th><th>Órgão</th><th>UF</th><th>E-mail</th><th>Telefone</th><th>Papéis</th><th>Teste</th><th>Matrícula</th></tr></thead><tbody>
 ${L.map((c, i) => { const m = matDe(c.id), usada = m && (G.freqs.some(f => f.matricula_id === m.id) || G.notas.some(n => n.matricula_id === m.id)); return `<tr><td class="n">${i + 1}</td><td><b>${esc(c.nome)}</b></td><td>${esc(c.cargo)}</td><td>${esc(c.inst)}<br><span class="note">${esc(c.unidade)}</span></td><td>${esc(ufDe(c.mun))}</td><td>${esc(c.email)}</td><td>${esc(c.tel)}</td><td>${esc(c.papeis.join(', '))}</td><td class="n">${total(c) ?? '–'}</td>
-<td>${m ? `${pill(m.situacao === 'ativa' ? 'apto' : 'inapto', m.situacao === 'ativa' ? 'Matriculado' : 'Desligado')}${usada ? '' : `<br><button type="button" class="linkbtn" data-desmat="${m.id}">desfazer</button>`}` : `<button type="button" class="btn ghost mini" data-mat="${c.id}"><i class="fas fa-user-plus"></i> Matricular</button>`}</td></tr>` }).join('')}
+<td>${m ? `${pill(m.situacao === 'ativa' ? 'apto' : 'inapto', m.situacao === 'ativa' ? 'Matriculado' : 'Desligado')}${isMaster() ? `<br><button type="button" class="linkbtn" data-desmat="${m.id}">desfazer${usada ? ' (master)' : ''}</button>` : ''}` : `<button type="button" class="btn ghost mini" data-mat="${c.id}"><i class="fas fa-user-plus"></i> Matricular</button>`}</td></tr>` }).join('')}
 </tbody></table></div>` : '<p class="note">Nenhum candidato apto no resultado final ainda.</p>'}
 ${G.mats.some(m => !L.some(c => c.id === m.candidato_id)) ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> Há ${G.mats.filter(m => !L.some(c => c.id === m.candidato_id)).length} matrícula(s) de quem não está mais apto no resultado final. Confira em Notas.</p>` : ''}</section>`;
 }
@@ -1167,7 +1197,7 @@ function bindSelec() {
   const matricular = async lista => { if (!lista.length) return; try { await run(async () => must(await sb.from('matriculas').insert(lista.map(c => ({ turma_id: G.turma.id, candidato_id: c.id, user_id: c.userId, por: G.user.id })))), `${lista.length} matrícula(s) feita(s).`) } catch (e) { return } await reload() };
   $$('[data-mat]').forEach(x => x.onclick = () => matricular([G.cands.find(c => c.id === x.dataset.mat)]));
   const mt = $('#matTodos'); if (mt) mt.onclick = () => { const l = selecionados().filter(c => !matDe(c.id)); if (confirm(`Matricular ${l.length} selecionado(s) na ${G.turma.nome}?`)) matricular(l) };
-  $$('[data-desmat]').forEach(x => x.onclick = async () => { if (!confirm('Desfazer esta matrícula? Só é possível enquanto não há frequência nem notas lançadas.')) return; try { await run(async () => must(await sb.from('matriculas').delete().eq('id', x.dataset.desmat)), 'Matrícula desfeita.') } catch (e) { return } await reload() });
+  $$('[data-desmat]').forEach(x => x.onclick = async () => { if (!confirm('Desfazer esta matrícula (administrador master)? A frequência, as notas, a conduta e os recursos dela são apagados; a pessoa continua na lista da seleção como apta. Não dá para desfazer.')) return; try { await run(async () => must(await sb.from('matriculas').delete().eq('id', x.dataset.desmat)), 'Matrícula desfeita.') } catch (e) { return } await reload() });
   $('#selCsv').onclick = () => {
     const cols = [['Nº', (c, i) => i + 1], ['Nome completo', c => c.nome], ['CPF', c => c.cpf], ['Cargo / Função', c => c.cargo], ['Matrícula', c => c.matricula], ['Órgão', c => c.inst], ['Unidade', c => c.unidade], ['Município', c => c.mun], ['UF', c => ufDe(c.mun)],
       ['E-mail', c => c.email], ['Telefone', c => c.tel], ['Papéis', c => c.papeis.join('; ')], ['Chefia que indicou', c => c.chefe], ['E-mail da chefia', c => c.chefeEmail], ['Nota do teste', c => total(c)]];
