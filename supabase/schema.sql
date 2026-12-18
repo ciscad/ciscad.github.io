@@ -6,6 +6,9 @@
 -- este arquivo inteiro e clique em Run. Pode rodar de novo sem perder
 -- dados: tudo usa "if not exists" ou "create or replace".
 --
+-- Desempenho: nas políticas de RLS, eh_cis(), eh_avaliador(), tem_papel() e auth.uid() vão dentro de
+-- (select ...), para o Postgres calcular uma vez por consulta, e não uma vez por linha.
+--
 -- Princípios
 -- * Candidato só lê os próprios dados e só grava por funções (RPC) que
 --   conferem prazo, tentativa única e tempo do teste no servidor.
@@ -425,85 +428,85 @@ begin
 end $$;
 
 -- perfis
-create policy perfis_le_proprio on public.perfis for select to authenticated using (user_id = auth.uid() or public.eh_cis());
-create policy perfis_cis on public.perfis for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy perfis_le_proprio on public.perfis for select to authenticated using (user_id = (select auth.uid()) or (select public.eh_cis()));
+create policy perfis_cis on public.perfis for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
 -- turmas e instituições: leitura pública (a página mostra a turma antes do login)
 create policy turmas_le on public.turmas for select to anon, authenticated using (true);
-create policy turmas_cis on public.turmas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy turmas_cis on public.turmas for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy inst_le on public.instituicoes for select to anon, authenticated using (true);
-create policy inst_cis on public.instituicoes for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy inst_cis on public.instituicoes for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
 -- candidatos: o próprio lê; CIS tudo; avaliador lê quem entrevista
 create policy cand_le on public.candidatos for select to authenticated
-  using (user_id = auth.uid() or public.eh_cis() or public.avalia(id) or public.equipe_ve_cand(id));
-create policy cand_cis on public.candidatos for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+  using (user_id = (select auth.uid()) or (select public.eh_cis()) or public.avalia(id) or public.equipe_ve_cand(id));
+create policy cand_cis on public.candidatos for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
 create policy doc_le on public.documentos for select to authenticated
-  using (public.eh_cis() or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
-create policy doc_cis on public.documentos for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+  using ((select public.eh_cis()) or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = (select auth.uid())));
+create policy doc_cis on public.documentos for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
 create policy conf_le on public.conferencias for select to authenticated
-  using (public.eh_cis() or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
-create policy conf_cis on public.conferencias for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+  using ((select public.eh_cis()) or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = (select auth.uid())));
+create policy conf_cis on public.conferencias for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
 create policy teste_le on public.testes for select to authenticated
-  using (public.eh_cis() or public.avalia(candidato_id)
-         or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
-create policy teste_cis on public.testes for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+  using ((select public.eh_cis()) or public.avalia(candidato_id)
+         or exists (select 1 from candidatos c where c.id = candidato_id and c.user_id = (select auth.uid())));
+create policy teste_cis on public.testes for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
-create policy gab_cis on public.gabarito for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
-create policy curso_cis on public.turma_curso for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy gab_cis on public.gabarito for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
+create policy curso_cis on public.turma_curso for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy curso_equipe_le on public.turma_curso for select to authenticated using (public.na_turma(turma_id));
 -- o aluno matriculado lê o QTS e os instrutores da sua turma
 create policy curso_aluno_le on public.turma_curso for select to authenticated
-  using (exists (select 1 from public.matriculas m where m.turma_id = turma_curso.turma_id and m.user_id = auth.uid()));
+  using (exists (select 1 from public.matriculas m where m.turma_id = turma_curso.turma_id and m.user_id = (select auth.uid())));
 -- matrículas: CIS grava; coordenador e docentes da turma leem; o aluno lê a própria
-create policy mat_cis on public.matriculas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
-create policy mat_le on public.matriculas for select to authenticated using (user_id = auth.uid() or public.na_turma(turma_id));
+create policy mat_cis on public.matriculas for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
+create policy mat_le on public.matriculas for select to authenticated using (user_id = (select auth.uid()) or public.na_turma(turma_id));
 create policy mat_coord_upd on public.matriculas for update to authenticated using (public.eh_coord(turma_id)) with check (public.eh_coord(turma_id));
 -- frequência: CIS e coordenador gravam; docentes leem; o aluno lê a própria
-create policy freq_cis on public.frequencias for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy freq_cis on public.frequencias for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy freq_coord on public.frequencias for all to authenticated
   using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
 create policy freq_le on public.frequencias for select to authenticated
-  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = (select auth.uid())));
 -- notas: CIS e coordenador gravam tudo; docente grava só os componentes da sua disciplina; o aluno lê as próprias
-create policy notas_cis on public.notas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy notas_cis on public.notas for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy notas_coord on public.notas for all to authenticated
   using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
 create policy notas_doc on public.notas for all to authenticated
   using (public.disc_do_componente(componente) = any (public.disc_docente(public.turma_da_matricula(matricula_id))))
   with check (public.disc_do_componente(componente) = any (public.disc_docente(public.turma_da_matricula(matricula_id))));
 create policy notas_le on public.notas for select to authenticated
-  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+  using (public.na_turma(public.turma_da_matricula(matricula_id)) or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = (select auth.uid())));
 -- conduta: CIS e coordenador da turma registram; o aluno lê a própria (ciência pela RPC dar_ciencia)
-create policy cond_cis on public.condutas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy cond_cis on public.condutas for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy cond_coord on public.condutas for all to authenticated
   using (public.eh_coord(public.turma_da_matricula(matricula_id))) with check (public.eh_coord(public.turma_da_matricula(matricula_id)));
 create policy cond_le on public.condutas for select to authenticated
-  using (exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+  using (exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = (select auth.uid())));
 -- recursos do curso: o aluno abre pela RPC abrir_recurso e lê os seus; CIS e coordenador leem, e decidem pela RPC decidir_recurso
 create policy rec_le on public.recursos for select to authenticated
-  using (public.eh_cis() or public.eh_coord(public.turma_da_matricula(matricula_id))
-         or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = auth.uid()));
+  using ((select public.eh_cis()) or public.eh_coord(public.turma_da_matricula(matricula_id))
+         or exists (select 1 from public.matriculas m where m.id = matricula_id and m.user_id = (select auth.uid())));
 -- recursos do processo seletivo: a CIS registra; o candidato lê os seus
-create policy recsel_cis on public.recursos_selecao for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy recsel_cis on public.recursos_selecao for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy recsel_le on public.recursos_selecao for select to authenticated
-  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
-create policy gabt_cis on public.gabarito_turma for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = (select auth.uid())));
+create policy gabt_cis on public.gabarito_turma for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy cfg_le on public.config for select to anon, authenticated using (true);
-create policy cfg_cis on public.config for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy cfg_cis on public.config for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
-create policy hor_equipe on public.horarios for select to authenticated using (public.eh_cis() or avaliador_id = auth.uid());
-create policy hor_cis on public.horarios for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy hor_equipe on public.horarios for select to authenticated using ((select public.eh_cis()) or avaliador_id = (select auth.uid()));
+create policy hor_cis on public.horarios for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 
-create policy ent_le on public.entrevistas for select to authenticated using (public.eh_cis() or public.avalia(candidato_id));
-create policy ent_cis on public.entrevistas for all to authenticated using (public.eh_cis()) with check (public.eh_cis());
+create policy ent_le on public.entrevistas for select to authenticated using ((select public.eh_cis()) or public.avalia(candidato_id));
+create policy ent_cis on public.entrevistas for all to authenticated using ((select public.eh_cis())) with check ((select public.eh_cis()));
 create policy ent_aval_ins on public.entrevistas for insert to authenticated with check (public.avalia(candidato_id));
 create policy ent_aval_upd on public.entrevistas for update to authenticated using (public.avalia(candidato_id)) with check (public.avalia(candidato_id));
 
-create policy ev_cis on public.eventos for select to authenticated using (public.eh_cis());
+create policy ev_cis on public.eventos for select to authenticated using ((select public.eh_cis()));
 
 -- ---------------------------------------------------------------------
 -- Funções do candidato (RPC)
@@ -827,13 +830,13 @@ drop policy if exists docs_dono_le  on storage.objects;
 drop policy if exists docs_dono_upd on storage.objects;
 drop policy if exists docs_cis_le   on storage.objects;
 create policy docs_dono_ins on storage.objects for insert to authenticated
-  with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'documentos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy docs_dono_upd on storage.objects for update to authenticated
-  using (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'documentos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy docs_dono_le on storage.objects for select to authenticated
-  using (bucket_id = 'documentos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'documentos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy docs_cis_le on storage.objects for select to authenticated
-  using (bucket_id = 'documentos' and public.eh_cis());
+  using (bucket_id = 'documentos' and (select public.eh_cis()));
 
 -- Áudio da parte A: bucket privado. A CIS envia e troca o arquivo; o
 -- candidato só consegue abrir o áudio depois de iniciar o teste e antes
@@ -854,7 +857,7 @@ grant execute on function public.pode_ouvir_audio() to authenticated;
 drop policy if exists audios_cis on storage.objects;
 drop policy if exists audios_cand on storage.objects;
 create policy audios_cis on storage.objects for all to authenticated
-  using (bucket_id = 'audios' and public.eh_cis()) with check (bucket_id = 'audios' and public.eh_cis());
+  using (bucket_id = 'audios' and (select public.eh_cis())) with check (bucket_id = 'audios' and (select public.eh_cis()));
 create policy audios_cand on storage.objects for select to authenticated
   using (bucket_id = 'audios' and public.pode_ouvir_audio());
 
@@ -972,10 +975,10 @@ create index if not exists tentativas_cand on public.tentativas (candidato_id);
 alter table public.tentativas enable row level security;
 drop policy if exists tent_cis on public.tentativas;
 drop policy if exists tent_proprio on public.tentativas;
-create policy tent_cis on public.tentativas for select to authenticated using (public.eh_cis());
+create policy tent_cis on public.tentativas for select to authenticated using ((select public.eh_cis()));
 -- o candidato vê que recebeu nova tentativa (só os próprios registros)
 create policy tent_proprio on public.tentativas for select to authenticated
-  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = auth.uid()));
+  using (exists (select 1 from public.candidatos c where c.id = candidato_id and c.user_id = (select auth.uid())));
 
 drop function if exists public.nova_tentativa(uuid, text);
 create or replace function public.nova_tentativa(p_cand uuid, p_motivo text default null) returns int
@@ -1146,7 +1149,7 @@ create unique index if not exists relatorios_um on public.relatorios (turma_id, 
 alter table public.relatorios enable row level security;
 drop policy if exists rel_le on public.relatorios;
 create policy rel_le on public.relatorios for select to authenticated
-  using (public.eh_cis() or public.eh_coord(turma_id) or autor = auth.uid());
+  using ((select public.eh_cis()) or public.eh_coord(turma_id) or autor = (select auth.uid()));
 
 -- grava um relatório. Docente: só o da sua disciplina; coordenador e final: coordenador da turma ou CIS
 drop function if exists public.salvar_relatorio(uuid, text, text, jsonb, boolean);
@@ -1175,7 +1178,7 @@ grant execute on function public.salvar_relatorio(uuid, text, text, jsonb, boole
 drop policy if exists docs_rel_le on storage.objects;
 create policy docs_rel_le on storage.objects for select to authenticated
   using (bucket_id = 'documentos' and name like '%/relatorios/%' and exists (
-    select 1 from public.relatorios r where (public.eh_cis() or public.eh_coord(r.turma_id))
+    select 1 from public.relatorios r where ((select public.eh_cis()) or public.eh_coord(r.turma_id))
       and (r.dados->'assinado'->>'caminho' = name
            or exists (select 1 from jsonb_array_elements(coalesce(r.dados->'fotos','[]'::jsonb)) f where f->>'caminho' = name))));
 
@@ -1197,9 +1200,9 @@ create table if not exists public.reacao_feita (
 alter table public.reacoes enable row level security;
 alter table public.reacao_feita enable row level security;
 drop policy if exists reac_le on public.reacoes;
-create policy reac_le on public.reacoes for select to authenticated using (public.eh_cis() or public.eh_coord(turma_id));
+create policy reac_le on public.reacoes for select to authenticated using ((select public.eh_cis()) or public.eh_coord(turma_id));
 drop policy if exists reacf_le on public.reacao_feita;
-create policy reacf_le on public.reacao_feita for select to authenticated using (user_id = auth.uid() or public.eh_cis() or public.eh_coord(turma_id));
+create policy reacf_le on public.reacao_feita for select to authenticated using (user_id = (select auth.uid()) or (select public.eh_cis()) or public.eh_coord(turma_id));
 
 drop function if exists public.enviar_reacao(uuid, jsonb);
 create or replace function public.enviar_reacao(p_turma uuid, p_resp jsonb) returns void

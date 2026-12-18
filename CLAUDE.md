@@ -89,7 +89,8 @@
 
 ## Como testar
 - **Banco:** Postgres 16 local com stubs de `auth` (`auth.uid()` lendo `request.jwt.claim.sub`) e de `storage`. Rodar o schema e simular os papéis com `set role authenticated`.
-- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela. O falso mais completo (`teste-ui/fake11.js`, fora do repositório) troca de perfil por `globalThis.__ROLE` (cis, coord, doc, aluno).
+- **Página:** cliente Supabase falso (in-memory) e a skill artifact-emulator para capturas de tela. O falso mais completo (`teste-ui/fake12.js`, fora do repositório) troca de perfil por `globalThis.__ROLE` (cis, coord, doc, aluno).
+- **Desempenho:** `loadBase`, `loadEquipe` e `loadCand` buscam tudo numa onda só, em paralelo (`Promise.all`), com as tabelas ligadas embutidas pelo PostgREST (candidatos com `testes(*), documentos(*)...`; matrículas com `frequencias(*), notas(*), condutas(*), recursos(*)`). Não voltar a encadear `await` um depois do outro nem buscar tabelas sem filtro de turma. Nas políticas de RLS, `eh_cis()`, `eh_avaliador()`, `tem_papel()` e `auth.uid()` vão dentro de `(select ...)`. O cliente falso `teste-ui/fake12.js` entende os embutidos.
 - **Antes de publicar:** rodar `node --check` numa cópia do `app.js` com extensão `.mjs` (`cp js/app.js /tmp/app.mjs && node --check /tmp/app.mjs`). Direto no `.js`, o Node não acusa, por exemplo, constante declarada duas vezes.
 
 ## Pendências

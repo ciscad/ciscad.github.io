@@ -133,9 +133,13 @@ const ehEquipeCurso = () => staff() && !tem('cis') && !tem('avaliador') && (tem(
 async function loadBase() {
   let q = sb.from('turmas').select('*').order('inicio');
   if (!staff()) q = q.eq('ativa', true);
-  G.turmas = must(await q);
-  if (ehEquipeCurso()) { const ids = must(await sb.from('turma_curso').select('turma_id')).map(x => x.turma_id); G.turmas = G.turmas.filter(t => ids.includes(t.id)) }
-  G.minhas = G.user && !staff() ? must(await sb.from('candidatos').select('turma_id').eq('user_id', G.user.id)).map(x => x.turma_id) : [];
+  // primeira onda, em paralelo: turmas, turmas do coordenador/docente, inscrições do candidato e configuração
+  const [turmas, ligadas, minhas, cfg] = await Promise.all([q.then(must),
+    ehEquipeCurso() ? sb.from('turma_curso').select('turma_id').then(must) : null,
+    G.user && !staff() ? sb.from('candidatos').select('turma_id').eq('user_id', G.user.id).then(must) : [],
+    sb.from('config').select('chave,valor').in('chave', ['minutos_teste', 'audio_a']).then(must)]);
+  G.turmas = ligadas ? turmas.filter(t => ligadas.some(x => x.turma_id === t.id)) : turmas;
+  G.minhas = minhas.map(x => x.turma_id);
   // um candidato também vê a turma em que já está inscrito, mesmo que ela tenha saído da lista
   const faltam = G.minhas.filter(id => !G.turmas.some(t => t.id === id));
   if (faltam.length) G.turmas = G.turmas.concat(must(await sb.from('turmas').select('*').in('id', faltam)));
@@ -143,7 +147,6 @@ async function loadBase() {
   const pref = G.turma?.id || (staff() || G.minhas.includes(salva) ? salva : null);
   G.turma = G.turmas.find(t => t.id === pref) || (staff() ? (G.turmas.find(t => t.ativa) || G.turmas[0]) : null) || null;
   G.inst = G.turma ? must(await sb.from('instituicoes').select('id,nome').eq('turma_id', G.turma.id).order('nome')) : [];
-  const cfg = must(await sb.from('config').select('chave,valor').in('chave', ['minutos_teste', 'audio_a']));
   const cv = Object.fromEntries(cfg.map(x => [x.chave, x.valor]));
   G.minutos = cv.minutos_teste ? +cv.minutos_teste : 15;
   G.audioPadrao = cv.audio_a && cv.audio_a.caminho ? cv.audio_a : null;   // padrão enviado pela CIS (senão, o arquivo da página)
@@ -156,74 +159,69 @@ async function loadPerfil() {
   try { G.asAluno = !!G.perfil && localStorage.getItem(MKEY) === 'aluno' } catch (e) { G.asAluno = false }
 }
 async function loadCand() {
-  const r = must(await sb.from('candidatos').select('*').eq('user_id', G.user.id).eq('turma_id', G.turma.id).maybeSingle());
-  if (!r) { G.me = blank(); return }
-  const [t, docs, confs] = await Promise.all([
-    sb.from('testes').select('*').eq('candidato_id', r.id).maybeSingle().then(must),
-    sb.from('documentos').select('*').eq('candidato_id', r.id).then(must),
-    sb.from('conferencias').select('*').eq('candidato_id', r.id).then(must)]);
-  G.me = toC(r, t, docs, confs);
-  try { G.me.tent = must(await sb.from('tentativas').select('em').eq('candidato_id', r.id)).length } catch (e) { G.me.tent = 0 }
-  G.slotsCand = must(await sb.rpc('horarios_disponiveis', { p_turma: G.turma.id }));
+  // uma onda só: a inscrição com o que depende dela embutido, mais as funções do candidato, em paralelo
+  const tid = G.turma.id, q = p => p.then(must), opc = p => p.then(must).catch(() => null);
+  const um = x => Array.isArray(x) ? (x[0] || null) : (x || null);
+  const [r, slots, resultado, corr, tc, feita] = await Promise.all([
+    q(sb.from('candidatos').select('*, testes(*), documentos(*), conferencias(*), tentativas(em), recursos_selecao(*), matriculas(*, frequencias(*), notas(*), condutas(*), recursos(*))').eq('user_id', G.user.id).eq('turma_id', tid).maybeSingle()),
+    opc(sb.rpc('horarios_disponiveis', { p_turma: tid })),
+    opc(sb.rpc('meu_resultado', { p_turma: tid })),
+    opc(sb.rpc('meu_teste_correcao', { p_turma: tid })),
+    opc(sb.from('turma_curso').select('qts').eq('turma_id', tid).maybeSingle()),
+    opc(sb.from('reacao_feita').select('turma_id').eq('turma_id', tid).eq('user_id', G.user.id))]);
+  if (!r) { G.me = blank(); G.minhaMat = null; return }
+  G.me = toC(r, um(r.testes), r.documentos || [], r.conferencias || []);
+  G.me.tent = (r.tentativas || []).length;
+  G.slotsCand = slots || [];
   const meu = G.slotsCand.find(s => s.meu); if (meu) { G.me.slot = meu.inicio; G.me.slotId = meu.id }
-  G.resultado = must(await sb.rpc('meu_resultado', { p_turma: G.turma.id }));
-  G.corr = G.me.teste.t0 ? (must(await sb.rpc('meu_teste_correcao', { p_turma: G.turma.id })) || {}) : {};
-  try { G.meusRecSel = must(await sb.from('recursos_selecao').select('*').eq('candidato_id', r.id).order('em')) } catch (e) { G.meusRecSel = [] }
-  G.minhaMat = null;
-  try {
-    G.minhaMat = must(await sb.from('matriculas').select('*').eq('candidato_id', r.id).maybeSingle());
-    if (G.minhaMat) {
-      const [tc, fq, nt] = await Promise.all([sb.from('turma_curso').select('qts').eq('turma_id', G.turma.id).maybeSingle().then(must), sb.from('frequencias').select('*').eq('matricula_id', G.minhaMat.id).then(must), sb.from('notas').select('*').eq('matricula_id', G.minhaMat.id).then(must)]);
-      G.qts = tc?.qts || qtsPadrao(); G.minhasFreqs = fq; G.minhasNotas = nt;
-      try { G.reacaoFeita = must(await sb.from('reacao_feita').select('turma_id').eq('turma_id', G.turma.id).eq('user_id', G.user.id)).length > 0 } catch (e) { G.reacaoFeita = false }
-      [G.minhasCond, G.meusRec] = await Promise.all([sb.from('condutas').select('*').eq('matricula_id', G.minhaMat.id).order('ocorrido_em').then(must), sb.from('recursos').select('*').eq('matricula_id', G.minhaMat.id).order('criado_em', { ascending: false }).then(must)]);
-    }
-  } catch (e) { G.minhaMat = null }
+  G.resultado = resultado;
+  G.corr = G.me.teste.t0 ? (corr || {}) : {};
+  G.meusRecSel = (r.recursos_selecao || []).sort((a, b) => a.em.localeCompare(b.em));
+  const m = um(r.matriculas);
+  G.minhaMat = m ? (({ frequencias, notas, condutas, recursos, ...x }) => x)(m) : null;
+  if (m) {
+    G.qts = tc?.qts || qtsPadrao(); G.minhasFreqs = m.frequencias || []; G.minhasNotas = m.notas || [];
+    G.minhasCond = (m.condutas || []).sort((a, b) => a.ocorrido_em.localeCompare(b.ocorrido_em));
+    G.meusRec = (m.recursos || []).sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+    G.reacaoFeita = (feita || []).length > 0;
+  }
 }
 async function loadEquipe() {
-  const tid = G.turma.id;
-  const [cands, testes, docs, confs, ents, hors] = await Promise.all([
-    sb.from('candidatos').select('*').eq('turma_id', tid).order('nome').then(must),
-    sb.from('testes').select('*').then(must),
-    sb.from('documentos').select('*').then(must),
-    sb.from('conferencias').select('*').then(must),
-    sb.from('entrevistas').select('*').then(must),
-    sb.from('horarios').select('*').eq('turma_id', tid).order('inicio').then(must)]);
+  // tudo em paralelo, numa onda só: tabelas ligadas vêm embutidas (candidatos com testes, documentos etc.; matrículas com frequência, notas etc.)
+  const tid = G.turma.id, cis = isCis();
+  const q = p => p.then(must), opc = p => p.then(must).catch(() => null);
+  const um = x => Array.isArray(x) ? (x[0] || null) : (x || null);
+  const [cands, hors, curso, mats, rels, reacs, glob] = await Promise.all([
+    q(sb.from('candidatos').select(`*, testes(*), documentos(*), conferencias(*), entrevistas(*)${cis ? ', recursos_selecao(*)' : ''}`).eq('turma_id', tid).order('nome')),
+    q(sb.from('horarios').select('*').eq('turma_id', tid).order('inicio')),
+    opc(sb.from('turma_curso').select('*').eq('turma_id', tid).maybeSingle()),
+    opc(sb.from('matriculas').select('*, frequencias(*), notas(*), condutas(*), recursos(*)').eq('turma_id', tid)),
+    opc(sb.from('relatorios').select('*').eq('turma_id', tid)),
+    opc(sb.from('reacoes').select('*').eq('turma_id', tid)),
+    cis ? Promise.all([q(sb.from('candidatos').select('turma_id')), opc(sb.from('instituicoes').select('turma_id,nome')), q(sb.from('perfis').select('*').order('email')),
+      q(sb.from('gabarito').select('*')), q(sb.from('gabarito_turma').select('chave,valor').eq('turma_id', tid)), opc(sb.from('tentativas').select('*').order('em')),
+      sb.rpc('listar_usuarios').then(r => r)]) : null]);
   G.horarios = hors;
-  G.cands = cands.map(r => toC(r, testes.find(t => t.candidato_id === r.id), docs.filter(d => d.candidato_id === r.id), confs.filter(x => x.candidato_id === r.id), ents.find(e => e.candidato_id === r.id), hors.find(h => h.candidato_id === r.id)));
-  // curso: QTS, instrutores, matrículas, frequência e notas (a RLS limita o que cada perfil vê)
-  try { G.curso = must(await sb.from('turma_curso').select('*').eq('turma_id', tid).maybeSingle()) } catch (e) { G.curso = null }
-  G.qts = G.curso?.qts || qtsPadrao(); G.docentes = G.curso?.docentes || {};
-  try {
-    G.mats = must(await sb.from('matriculas').select('*').eq('turma_id', tid));
-    const ids = G.mats.map(m => m.id);
-    [G.freqs, G.notas] = ids.length ? await Promise.all([sb.from('frequencias').select('*').in('matricula_id', ids).then(must), sb.from('notas').select('*').in('matricula_id', ids).then(must)]) : [[], []];
-  } catch (e) { G.mats = []; G.freqs = []; G.notas = [] }
-  try {   // conduta e recursos: a RLS só devolve à CIS e ao coordenador da turma
-    const ids = G.mats.map(m => m.id);
-    [G.condutas, G.recursos] = ids.length ? await Promise.all([sb.from('condutas').select('*').in('matricula_id', ids).order('ocorrido_em').then(must), sb.from('recursos').select('*').in('matricula_id', ids).order('criado_em', { ascending: false }).then(must)]) : [[], []];
-  } catch (e) { G.condutas = []; G.recursos = [] }
-  try { G.relatorios = must(await sb.from('relatorios').select('*').eq('turma_id', tid)) } catch (e) { G.relatorios = [] }
-  try { G.reacoes = must(await sb.from('reacoes').select('*').eq('turma_id', tid)) } catch (e) { G.reacoes = [] }
-  if (isCis()) {
-    try { G.recSel = must(await sb.from('recursos_selecao').select('*').in('candidato_id', G.cands.map(c => c.id)).order('em')) } catch (e) { G.recSel = [] }
+  G.cands = cands.map(r => toC(r, um(r.testes), r.documentos || [], r.conferencias || [], um(r.entrevistas), hors.find(h => h.candidato_id === r.id)));
+  // curso: QTS, instrutores, matrículas, frequência, notas, conduta e recursos (a RLS limita o que cada perfil vê)
+  G.curso = curso; G.qts = curso?.qts || qtsPadrao(); G.docentes = curso?.docentes || {};
+  G.mats = (mats || []).map(({ frequencias, notas, condutas, recursos, ...m }) => m);
+  G.freqs = (mats || []).flatMap(m => m.frequencias || []); G.notas = (mats || []).flatMap(m => m.notas || []);
+  G.condutas = (mats || []).flatMap(m => m.condutas || []).sort((a, b) => a.ocorrido_em.localeCompare(b.ocorrido_em));
+  G.recursos = (mats || []).flatMap(m => m.recursos || []).sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+  G.relatorios = rels || []; G.reacoes = reacs || [];
+  if (cis) {
+    G.recSel = cands.flatMap(r => r.recursos_selecao || []).sort((a, b) => a.em.localeCompare(b.em));
     G.cands.forEach(c => { const f = G.recSel.filter(r => r.candidato_id === c.id && r.etapa === 'final' && r.decisao === 'deferido').pop(); c.recFinal = f ? f.resultado_novo : null });
+    const [todos, inst, equipe, gab, gabT, tent, usu] = glob;
+    G.contagem = todos.reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
+    G.instTodas = inst || []; G.equipe = equipe; G.tent = tent || [];
+    G.gabPadrao = Object.fromEntries(gab.map(g => [g.chave, g.valor])); G.gabTurma = Object.fromEntries(gabT.map(g => [g.chave, g.valor])); G.gab = { ...G.gabPadrao, ...G.gabTurma };
+    if (G.qtsEd?.turma !== tid || !G.qtsEd?.sujo) G.qtsEd = { turma: tid, sujo: false, q: JSON.parse(JSON.stringify(G.qts)) };
+    if (usu.error) { G.usuarios = []; G.uErro = errMsg(usu.error) } else { G.usuarios = usu.data || []; G.uErro = null }
   }
   G.souCoord = isCis() || tem('coordenador') && slot(G.docentes.coordenador).user_id === G.user.id;
   G.minhasDisc = isCis() || G.souCoord ? DISC.map(d => d.c) : tem('docente') ? Object.entries(G.docentes.disc || {}).filter(([, v]) => [v.d1, v.d2].some(x => slot(x).user_id === G.user.id)).map(([k]) => k) : [];
-  if (isCis()) {
-    const todos = must(await sb.from('candidatos').select('turma_id'));
-    G.contagem = todos.reduce((m, x) => (m[x.turma_id] = (m[x.turma_id] || 0) + 1, m), {});
-    try { G.instTodas = must(await sb.from('instituicoes').select('turma_id,nome')) } catch (e) { G.instTodas = [] }
-    G.equipe = must(await sb.from('perfis').select('*').order('email'));
-    const gab = must(await sb.from('gabarito').select('*'));
-    G.gabPadrao = Object.fromEntries(gab.map(g => [g.chave, g.valor]));
-    G.gabTurma = Object.fromEntries(must(await sb.from('gabarito_turma').select('chave,valor').eq('turma_id', tid)).map(g => [g.chave, g.valor]));
-    G.gab = { ...G.gabPadrao, ...G.gabTurma };
-    try { G.tent = must(await sb.from('tentativas').select('*').order('em')) } catch (e) { G.tent = [] }
-    if (G.qtsEd?.turma !== tid || !G.qtsEd?.sujo) G.qtsEd = { turma: tid, sujo: false, q: JSON.parse(JSON.stringify(G.qts)) };
-    try { G.usuarios = must(await sb.rpc('listar_usuarios')) || []; G.uErro = null } catch (e) { G.usuarios = []; G.uErro = errMsg(e) }
-  }
   if (!G.cands.some(c => c.id === G.sel)) G.sel = G.cands[0]?.id || null;
 }
 async function reload() {
