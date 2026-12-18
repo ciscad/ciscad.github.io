@@ -12,8 +12,8 @@
 - **Documentos-fonte** (PPC v3.11, com o anexo do QTS sugerido v4, PEDs, roteiro R01 do processo seletivo, ofícios SEI) estão no Google Drive, pasta "CISCAD – Documentos do Curso". O R01 descreve as regras do processo seletivo que a página implementa.
 
 ## Endereços
-- **Página:** https://natanaeloliveirabm-svg.github.io/ciscad-selecao/
-- **Repositório:** natanaeloliveirabm-svg/ciscad-selecao, branch `main`. O GitHub Pages publica a partir da raiz.
+- **Página:** https://ciscad.github.io/ (desde 18/12/2026; o endereço antigo, natanaeloliveirabm-svg.github.io/ciscad-selecao, não funciona mais).
+- **Repositório:** ciscad/ciscad.github.io (organização GitHub `ciscad`, criada pela conta natanaeloliveirabm-svg, plano Free), branch `main`. O GitHub Pages publica a partir da raiz. O nome do repositório tem de ser exatamente `ciscad.github.io` para o site ficar na raiz do domínio.
 - **Supabase:** projeto `rgybdrhfaadtfthynmdl`, região São Paulo, organização "natanaeloliveirabm-svg's Org". O login no painel é pela conta GitHub.
 - **Perfil CIS:** natanael.oliveirabm@gmail.com.
 

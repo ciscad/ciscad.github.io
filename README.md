@@ -27,16 +27,16 @@ Onde fica cada parte:
 1. **Supabase: criar o projeto.** Crie um projeto (região São Paulo).
 2. **Supabase: criar o banco.** Em **SQL Editor**, cole `supabase/schema.sql` inteiro e clique em **Run**. Pode rodar de novo depois, sem perder dados.
 3. **Supabase: configurar o login.** Em **Authentication > URL Configuration**:
-   - **Site URL:** `https://natanaeloliveirabm-svg.github.io/ciscad-selecao/`
+   - **Site URL:** `https://ciscad.github.io/`
    - **Redirect URLs:** inclua o mesmo endereço.
 4. **Página: ligar ao banco.** Em `js/config.js`, preencha `SUPABASE_URL` e `SUPABASE_ANON_KEY`, que ficam em Settings > API.
 5. **GitHub: publicar.** Em **Settings > Pages**, escolha *Deploy from a branch*, branch `main`, pasta `/ (root)`.
 6. **Primeiro acesso da CIS:** crie a sua conta na página e rode no SQL Editor, trocando o e-mail:
    ```sql
-   insert into public.perfis (user_id, email, nome, papel)
-   select id, email, 'Seu nome', 'cis' from auth.users where email = 'seu.email@exemplo.gov.br';
+   insert into public.perfis (user_id, email, nome, papeis)
+   select id, email, 'Seu nome', array['cis'] from auth.users where email = 'seu.email@exemplo.gov.br';
    ```
-   A partir daí, a área **Equipe** da página inclui outros membros da CIS e os avaliadores.
+   A partir daí, em **Configurações gerais › Usuários e equipe**, a página inclui outros membros da CIS e os avaliadores.
 
 ### Antes de abrir as inscrições
 
