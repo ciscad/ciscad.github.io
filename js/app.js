@@ -305,7 +305,7 @@ ${aberto ? '' : `<p class="pill no">As inscrições desta turma terminaram em ${
 <div class="prog"><div class="pbar"><i id="pFill"></i></div><span id="pTxt" class="note">0 de 0 itens</span></div>
 <form id="fInsc" ${aberto ? '' : 'inert'}>
 <div class="sec"><h3><i class="fas fa-id-card"></i> Quem é você</h3><div class="grid">
-<label>Nome completo<input type="text" id="nome" value="${esc(c.nome)}" autocomplete="name"></label>
+<label>Nome completo<input type="text" id="nome" data-nome value="${esc(c.nome)}" autocomplete="name"></label>
 <label>CPF<input type="text" id="cpf" inputmode="numeric" value="${esc(c.cpf)}" placeholder="000.000.000-00" maxlength="14"></label>
 <label>Data de nascimento<input type="date" id="nasc" value="${esc(c.nasc || '')}" min="1940-01-01" max="${new Date(Date.now() - 16 * 365.25 * 864e5).toISOString().slice(0, 10)}"></label>
 <label>E-mail institucional<input type="email" id="email" value="${esc(c.email)}"></label>
@@ -524,7 +524,7 @@ function bindCand() {
       if (!validCPF($('#cpf').value)) { $('#msg').textContent = 'CPF inválido. Confira os números.'; $('#cpf').focus(); return }
       if (miss.length) { $('#msg').textContent = `Faltam ${miss.length} itens obrigatórios. Confira a barra de progresso no topo.`; const f = document.getElementById(miss[0]) || document.querySelector(`[name=${miss[0]}]`); f && f.focus(); return }
       const v = k => $('#' + k).value.trim(), r = k => document.querySelector(`[name=${k}]:checked`).value;
-      const p = { turma_id: G.turma.id, nome: v('nome'), cpf: v('cpf'), nascimento: v('nasc'), email: v('email'), telefone: v('tel'), cargo: v('cargo'), matricula: v('matricula'), instituicao: v('inst'), unidade: v('unidade'), municipio: v('mun'), chefe: v('chefe'), chefe_email: v('chefeEmail'),
+      const p = { turma_id: G.turma.id, nome: nomeProprio(v('nome')), cpf: v('cpf'), nascimento: v('nasc'), email: v('email'), telefone: v('tel'), cargo: v('cargo'), matricula: v('matricula'), instituicao: v('inst'), unidade: v('unidade'), municipio: v('mun'), chefe: v('chefe'), chefe_email: v('chefeEmail'),
         papeis: pp, chefia: r('chefia'), chefia_ciente: chS && $('#chefCi').checked, disponibilidade: r('disp'), situacao_central: r('sit'), registro_atual: r('sisAtual'), experiencia_despacho: r('tempo'),
         habilidades: Object.fromEntries(DIG.map(d => [d.k, r('dg_' + d.k)])), uso_ferramentas: v('digUso'), ja_fez: $$('[name=sisAdm]:checked').map(x => x.value), plano: v('plano') };
       fI.classList.add('busy');
@@ -589,6 +589,24 @@ function validCPF(v) {
 }
 
 /* ======================= visão da equipe (CIS e avaliador) ======================= */
+// nome de pessoa: texto todo minúsculo ou todo MAIÚSCULO vira "Primeira Maiúscula" (de/da/do/das/dos/e minúsculas,
+// romanos II e III maiúsculos); em texto misturado, só as palavras todas minúsculas ganham a inicial maiúscula, e
+// siglas em maiúsculas (BM, PM) e palavras como McDonald ficam. Igual a nome_proprio() no banco.
+const PARTIC = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'd', 'di', 'du']);
+function nomeProprio(s) {
+  s = String(s || '').replace(/\s+/g, ' ').trim(); if (!s) return s;
+  const uniforme = s === s.toLowerCase() || s === s.toUpperCase();   // tudo minúsculo ou tudo maiúsculo: acerta tudo
+  return s.split(' ').map((w, i) => {
+    if (w !== w.toLowerCase() && w !== w.toUpperCase()) return w;
+    if (!uniforme && w === w.toUpperCase()) return w;   // texto misturado: sigla ou posto em maiúsculas (BM, PM) fica
+    const l = w.toLowerCase();
+    if (i > 0 && PARTIC.has(l)) return l;
+    if (i > 0 && /^(i{1,3}|iv|vi{0,3}|ix|x)$/.test(l)) return l.toUpperCase();
+    return l.replace(/(^|[-'’])([^-'’])/gu, (m, a, b) => a + b.toUpperCase()).replace(/^([^\p{L}]*)(\p{L})/u, (m, a, b) => a + b.toUpperCase());
+  }).join(' ');
+}
+// ajusta ao sair do campo (o banco ajusta de novo ao gravar)
+document.addEventListener('focusout', e => { const el = e.target; if (el && el.matches && el.matches('input[data-nome]')) { const v = nomeProprio(el.value); if (v !== el.value) el.value = v } });
 const isCis = () => tem('cis');
 const isMaster = () => tem('master');
 // apaga do bucket os arquivos de quem foi excluído (o banco devolve os caminhos); falha aqui não desfaz a exclusão
@@ -1130,7 +1148,7 @@ function instrCard() {
   const vaga = (key, f, x, contas, rot) => { const v = slot(x), achou = contas.find(p => p.user_id === v.user_id); if (v.nome && !achou) semConta++;
     return `<div class="vaga"><select data-iu="${key}" data-f="${f}" aria-label="${esc(rot)}"><option value="">${contas.length ? 'Escolha' : 'Ninguém com esse papel'}</option>${contas.map(p => `<option value="${p.user_id}" ${v.user_id === p.user_id ? 'selected' : ''}>${esc(p.nome || p.email)}</option>`).join('')}</select>
 ${v.nome && !achou ? `<span class="note aviso"><i class="fas fa-triangle-exclamation"></i> "${esc(v.nome)}" não está ligado a uma conta${v.user_id ? ' com esse papel' : ''}: escolha na lista</span>` : ''}
-<input type="text" data-i="${key}" data-f="${f}" value="${esc(achou ? v.nome || achou.nome || '' : '')}" placeholder="Nome na lista de presença" aria-label="Nome de ${esc(rot)} na lista de presença" ${achou ? '' : 'disabled'}></div>` };
+<input type="text" data-nome data-i="${key}" data-f="${f}" value="${esc(achou ? v.nome || achou.nome || '' : '')}" placeholder="Nome na lista de presença" aria-label="Nome de ${esc(rot)} na lista de presença" ${achou ? '' : 'disabled'}></div>` };
   const html = `<section class="card"><h2>Instrutores da ${esc(G.turma.nome)}</h2>
 <p class="lead">Coordenador do curso e docentes de cada componente nesta turma, conforme o PPC (itens 8.2 e 11.1): a palestra de abertura é conduzida por um docente do curso, e cada disciplina tem dois docentes, um que conduz a aula e outro que acompanha a execução. O curso não prevê monitor.</p>
 <p class="note"><i class="fas fa-key"></i> Escolha cada pessoa entre as contas da página que têm o papel <b>Coordenador</b> ou <b>Docente</b> (Configurações gerais › Usuários e equipe). É assim que a página sabe quem coordena esta turma e quem é docente de cada disciplina: o docente lança só as notas da disciplina em que está aqui, e os docentes da 07 lançam também a prova final. O nome ao lado é o que sai na lista de presença (ex.: "Maj BM Fulano de Tal").</p>
@@ -1151,7 +1169,7 @@ function bindInstr() {
     inp.disabled = !p; inp.value = p ? (p.nome || p.email) : ''; sel.parentNode.querySelector('.aviso')?.remove() });
   f.onsubmit = async e => {
     e.preventDefault();
-    const val = (k, fld) => { const uid = $(`[data-iu="${k}"][data-f="${fld}"]`)?.value || ''; if (!uid) return null; const p = (G.equipe || []).find(x => x.user_id === uid); return { nome: $(`[data-i="${k}"][data-f="${fld}"]`).value.trim() || p?.nome || p?.email || '', user_id: uid } };
+    const val = (k, fld) => { const uid = $(`[data-iu="${k}"][data-f="${fld}"]`)?.value || ''; if (!uid) return null; const p = (G.equipe || []).find(x => x.user_id === uid); return { nome: nomeProprio($(`[data-i="${k}"][data-f="${fld}"]`).value) || p?.nome || p?.email || '', user_id: uid } };
     const disc = {}; DISC.forEach(d => ['d1', 'd2'].forEach(fld => { const v = val(d.c, fld); if (v) (disc[d.c] = disc[d.c] || {})[fld] = v }));
     for (const d of DISC) { const x = disc[d.c] || {}; if (x.d1 && x.d2 && x.d1.user_id === x.d2.user_id) return toast(`${discNome(d.c)}: os dois docentes são a mesma pessoa.`, true) }
     try { await run(async () => must(await sb.from('turma_curso').upsert({ turma_id: G.turma.id, docentes: { coordenador: val('coord', 'c') || '', disc }, atualizado_em: new Date().toISOString() })), 'Instrutores salvos.') } catch (err) { return }

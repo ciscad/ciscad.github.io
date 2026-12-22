@@ -540,6 +540,36 @@ language sql stable security definer set search_path = public as $$
   select * from candidatos where user_id = auth.uid() and turma_id = p_turma
 $$;
 
+-- nome de pessoa: texto todo minúsculo ou todo maiúsculo vira "Primeira Maiúscula" (de, da, do, das, dos, e
+-- minúsculas; romanos II e III maiúsculos); em texto misturado, só as palavras todas minúsculas ganham inicial
+-- maiúscula, e siglas (BM, PM) e palavras como McDonald ficam. Igual a nomeProprio() no app.js.
+create or replace function public.nome_proprio(p text) returns text
+language plpgsql immutable set search_path = public as $$
+declare w text; r text[] := '{}'; i int := 0; l text; o text; ch text; cap boolean; k int; uni boolean;
+begin
+  if p is null then return null; end if;
+  p := btrim(regexp_replace(p, '\s+', ' ', 'g'));
+  if p = '' then return p; end if;
+  uni := p = lower(p) or p = upper(p);   -- tudo minúsculo ou tudo maiúsculo: acerta tudo
+  foreach w in array string_to_array(p, ' ') loop
+    i := i + 1;
+    if w <> lower(w) and w <> upper(w) then r := r || w; continue; end if;
+    if not uni and w = upper(w) then r := r || w; continue; end if;   -- texto misturado: sigla ou posto (BM, PM) fica
+    l := lower(w);
+    if i > 1 and l in ('de','da','do','das','dos','e','d','di','du') then r := r || l; continue; end if;
+    if i > 1 and l ~ '^(i{1,3}|iv|vi{0,3}|ix|x)$' then r := r || upper(l); continue; end if;
+    o := ''; cap := true;
+    for k in 1..length(l) loop
+      ch := substr(l, k, 1);
+      if cap and ch ~ '[[:alpha:]]' then o := o || upper(ch); cap := false; else o := o || ch; end if;
+      if ch in ('-', '''', '’') then cap := true; end if;
+    end loop;
+    r := r || o;
+  end loop;
+  return array_to_string(r, ' ');
+end $$;
+grant execute on function public.nome_proprio(text) to authenticated;
+
 create or replace function public.salvar_inscricao(p jsonb) returns public.candidatos
 language plpgsql security definer set search_path = public as $$
 declare
@@ -561,7 +591,7 @@ begin
   insert into candidatos as x (turma_id, user_id, nome, cpf, nascimento, email, telefone, cargo, matricula, instituicao, unidade, municipio,
     chefe, chefe_email, papeis, chefia, chefia_ciente, disponibilidade, situacao_central, registro_atual, experiencia_despacho,
     habilidades, uso_ferramentas, ja_fez, plano)
-  values (t.id, auth.uid(), trim(p->>'nome'), v_cpf, (p->>'nascimento')::date, lower(trim(p->>'email')), trim(p->>'telefone'), trim(p->>'cargo'),
+  values (t.id, auth.uid(), nome_proprio(p->>'nome'), v_cpf, (p->>'nascimento')::date, lower(trim(p->>'email')), trim(p->>'telefone'), trim(p->>'cargo'),
     nullif(trim(p->>'matricula'),''), p->>'instituicao', trim(p->>'unidade'), trim(p->>'municipio'),
     trim(p->>'chefe'), lower(trim(p->>'chefe_email')),
     array(select jsonb_array_elements_text(p->'papeis')), p->>'chefia', coalesce((p->>'chefia_ciente')::boolean,false),
@@ -774,7 +804,7 @@ begin
   if cardinality(v) = 0 then
     delete from perfis where user_id = u;
   else
-    insert into perfis (user_id, email, nome, papeis) values (u, lower(trim(p_email)), p_nome, v)
+    insert into perfis (user_id, email, nome, papeis) values (u, lower(trim(p_email)), nome_proprio(nullif(trim(p_nome), '')), v)
     on conflict (user_id) do update set papeis = excluded.papeis, nome = coalesce(excluded.nome, perfis.nome);
   end if;
   perform registrar_evento(null, 'perfil', jsonb_build_object('email', p_email, 'papeis', v));
@@ -1350,3 +1380,7 @@ grant execute on function public.excluir_candidato(uuid,text), public.excluir_tu
 drop policy if exists docs_master_del on storage.objects;
 create policy docs_master_del on storage.objects for delete to authenticated
   using (bucket_id = 'documentos' and (select public.eh_master()));
+
+-- acerta uma vez os nomes já gravados todos em maiúsculas ou em minúsculas (só muda o que precisa)
+update public.candidatos set nome = public.nome_proprio(nome) where nome is distinct from public.nome_proprio(nome);
+update public.perfis set nome = public.nome_proprio(nome) where nome is distinct from public.nome_proprio(nome);
