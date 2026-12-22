@@ -257,9 +257,19 @@ ${tab === 'nova' ? '' : `<div class="tabs seg" role="group" aria-label="Acesso">
 ${tab !== 'nova' ? '<label>E-mail<input type="email" id="aEmail" autocomplete="email" required></label>' : ''}
 ${tab !== 'esqueci' ? `<label>Senha<input type="password" id="aPass" minlength="8" autocomplete="${tab === 'entrar' ? 'current-password' : 'new-password'}" required></label>` : ''}
 ${tab === 'criar' || tab === 'nova' ? '<label>Repita a senha<input type="password" id="aPass2" minlength="8" autocomplete="new-password" required></label><p class="note" style="margin:0">Mínimo de 8 caracteres.</p>' : ''}
-<div class="row"><button class="btn red">${{ entrar: 'Entrar', criar: 'Criar conta', esqueci: 'Enviar link para trocar a senha', nova: 'Salvar nova senha' }[tab]}</button></div></form></section>`;
+<div class="row"><button class="btn red">${{ entrar: 'Entrar', criar: 'Criar conta', esqueci: 'Enviar link para trocar a senha', nova: 'Salvar nova senha' }[tab]}</button></div></form>
+${tab === 'entrar' ? `<div class="reenvio ${G.reenvio ? 'alerta' : ''}" id="reenvioBox">${G.reenvio ? `<p><b>${esc(G.reenvio)}</b></p>` : ''}<p class="note">Não recebeu o e-mail de confirmação, ou o link venceu (ele vale por 24 horas)? Digite o e-mail acima e peça outro.</p><button type="button" class="btn ghost" id="reenviar"><i class="fas fa-envelope"></i> Reenviar e-mail de confirmação</button></div>` : ''}</section>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { G.authTab = b.dataset.tab; authView() });
   const vt = $('#voltaT'); if (vt) vt.onclick = () => { G.loginAsk = false; escolher(null) };
+  if (G.reenvioEmail && $('#aEmail')) $('#aEmail').value = G.reenvioEmail;
+  const rv = $('#reenviar'); if (rv) rv.onclick = async () => {
+    const email = $('#aEmail').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Digite o seu e-mail no campo E-mail.', true); $('#aEmail').focus(); return }
+    rv.disabled = true;
+    try { must(await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: location.origin + location.pathname } })); G.reenvio = null; G.reenvioEmail = email; toast('Se a conta existir e ainda não estiver confirmada, enviamos um novo e-mail. Veja também a caixa de spam.') }
+    catch (err) { toast(/rate|seconds|security purposes/i.test(errMsg(err)) ? 'Aguarde um minuto antes de pedir outro e-mail.' : traduz(errMsg(err)), true) }
+    finally { rv.disabled = false }
+  };
   $('#fAuth').onsubmit = async e => {
     e.preventDefault(); const f = e.target; f.classList.add('busy');
     const email = $('#aEmail')?.value.trim(), pass = $('#aPass')?.value, pass2 = $('#aPass2')?.value;
@@ -270,7 +280,10 @@ ${tab === 'criar' || tab === 'nova' ? '<label>Repita a senha<input type="passwor
       else if (tab === 'criar') { const d = must(await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: back } })); if (!d.session) { toast('Conta criada. Abra o e-mail de confirmação que enviamos e depois entre com a sua senha.'); G.authTab = 'entrar'; authView(); return } }
       else if (tab === 'esqueci') { must(await sb.auth.resetPasswordForEmail(email, { redirectTo: back })); toast('Se o e-mail estiver cadastrado, você vai receber um link para trocar a senha.'); return }
       else if (tab === 'nova') { must(await sb.auth.updateUser({ password: pass })); G.recovery = false; toast('Senha atualizada.'); await start(); }
-    } catch (err) { toast(traduz(errMsg(err)), true) } finally { f.classList.remove('busy') }
+    } catch (err) {
+      const m = errMsg(err); toast(traduz(m), true);
+      if (tab === 'entrar' && /not confirmed/i.test(m)) { G.reenvio = 'Seu e-mail ainda não foi confirmado. Peça um novo link abaixo.'; G.reenvioEmail = email; authView(); $('#reenvioBox')?.scrollIntoView({ block: 'center' }) }
+    } finally { f.classList.remove('busy') }
   };
 }
 const traduz = m => ({ 'Invalid login credentials': 'E-mail ou senha incorretos.', 'Email not confirmed': 'Confirme o e-mail pelo link que enviamos antes de entrar.', 'User already registered': 'Já existe conta com este e-mail. Use "Entrar" ou "Esqueci a senha".' }[m] || m);
@@ -1035,7 +1048,7 @@ function usuariosLinhas() {
 <td>${esc(uTipo(u))}${u.instituicao ? `<br><span class="note">${esc(u.instituicao)}</span>` : ''}</td>
 <td>${(u.inscricoes || []).map(i => `<div class="uinsc"><button type="button" class="linkbtn" data-ir="${esc(i.turma_id)}" data-cand="${esc(i.candidato_id)}" title="Abrir na pré-qualificação">${esc(i.turma)}</button> ${pill(i.pre)}</div>`).join('') || '<span class="note">—</span>'}</td>
 <td><span class="note">Criada</span> ${esc(fmtDT(u.criado_em))}<br><span class="note">Último acesso</span> ${u.ultimo_acesso ? esc(fmtDT(u.ultimo_acesso)) : '<span class="note">nunca entrou</span>'}</td>
-<td>${u.confirmado_em ? pill('apto', 'Confirmado') : pill('pendencia', 'Não confirmado')}</td>
+<td>${u.confirmado_em ? pill('apto', 'Confirmado') : `${pill('pendencia', 'Não confirmado')}<br><button type="button" class="btn ghost mini" data-confirma="${esc(u.user_id)}" title="Use quando o link de confirmação venceu ou não chegou"><i class="fas fa-check"></i> Confirmar e-mail</button>`}</td>
 <td><div class="upapeis" role="group" aria-label="Papéis de ${esc(u.nome || u.email)}">${PAPEIS_EQ.map(r => { const eu = u.user_id === G.user.id, trava = (r === 'cis' || r === 'master') && eu && (u.papeis || []).includes(r) || r === 'master' && !isMaster(); if (r === 'master' && !isMaster() && !(u.papeis || []).includes('master')) return ''; return `<label class="${trava ? 'trava' : ''}" ${trava ? `title="${r === 'master' && !eu ? 'Só o administrador master muda este papel' : 'Você não pode tirar o próprio papel'}"` : ''}><input type="checkbox" data-papel="${r}" data-uid="${esc(u.user_id)}" ${(u.papeis || []).includes(r) ? 'checked' : ''} ${trava ? 'disabled' : ''}> ${PAPEL_NOME[r]}</label>` }).join('')}</div></td></tr>`).join('')
     : '<tr><td colspan="6" class="note">Nenhum usuário com esses filtros.</td></tr>';
 }
@@ -1055,6 +1068,12 @@ function bindUsuarios() {
   const pinta = () => {
     body.innerHTML = usuariosLinhas();
     $$('[data-ir]').forEach(b => b.onclick = async () => { G.aba = 'pre'; G.sel = b.dataset.cand; await escolher(b.dataset.ir) });
+    $$('[data-confirma]').forEach(b => b.onclick = async () => {
+      const u = G.usuarios.find(x => x.user_id === b.dataset.confirma); if (!u) return;
+      if (!confirm(`Confirmar o e-mail ${u.email}? Faça isso só se tiver certeza de que o endereço é da pessoa (por exemplo, ela pediu pelo e-mail institucional ou pelo ofício). Depois ela entra com a senha que já criou.`)) return;
+      b.disabled = true;
+      try { const em = await run(async () => must(await sb.rpc('confirmar_email', { p_user: u.user_id })), `E-mail ${u.email} confirmado.`); u.confirmado_em = em || new Date().toISOString() } catch (e) { b.disabled = false; return }
+      pinta() });
     $$('[data-papel]').forEach(cb => cb.onchange = async () => {
       const u = G.usuarios.find(x => x.user_id === cb.dataset.uid);
       const novos = PAPEIS_EQ.filter(r => r === cb.dataset.papel ? cb.checked : (u.papeis || []).includes(r) || r === 'cis' && cb.dataset.papel === 'master' && cb.checked), quem = u.nome || u.email;
@@ -1785,6 +1804,17 @@ function render() {
   if (!G.user) return authView();
   cand();
 }
+// link de confirmação ou de troca de senha vencido/inválido: o Supabase volta com #error=...&error_code=otp_expired
+(() => {
+  const h = new URLSearchParams((location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, ''));
+  const code = h.get('error_code') || h.get('error');
+  if (!code) return;
+  G.reenvio = /expired|otp/i.test(code + ' ' + (h.get('error_description') || ''))
+    ? 'O link que você abriu venceu ou já foi usado. Se a sua conta ainda não foi confirmada, peça um novo e-mail abaixo; se já foi, é só entrar com a sua senha.'
+    : 'Não foi possível usar o link do e-mail. Tente entrar com a sua senha; se a conta ainda não estiver confirmada, peça um novo e-mail abaixo.';
+  G.authTab = 'entrar'; G.loginAsk = true;
+  try { history.replaceState(null, '', location.pathname) } catch (e) { }
+})();
 async function start() {
   try {
     const { data } = await sb.auth.getSession(); G.user = data.session?.user || null;

@@ -1384,3 +1384,21 @@ create policy docs_master_del on storage.objects for delete to authenticated
 -- acerta uma vez os nomes já gravados todos em maiúsculas ou em minúsculas (só muda o que precisa)
 update public.candidatos set nome = public.nome_proprio(nome) where nome is distinct from public.nome_proprio(nome);
 update public.perfis set nome = public.nome_proprio(nome) where nome is distinct from public.nome_proprio(nome);
+
+-- a CIS confirma o e-mail de uma conta (link de confirmação vencido ou que não chegou), como o suporte faria
+create or replace function public.confirmar_email(p_user uuid) returns timestamptz
+language plpgsql security definer set search_path = public, auth as $$
+declare e text; em timestamptz;
+begin
+  if not eh_cis() then raise exception 'Só a CIS/Sinesp confirma e-mail de outra conta.'; end if;
+  update auth.users set email_confirmed_at = now() where id = p_user and email_confirmed_at is null returning email, email_confirmed_at into e, em;
+  if e is null then
+    select email_confirmed_at into em from auth.users where id = p_user;
+    if not found then raise exception 'Conta não encontrada.'; end if;
+    return em;
+  end if;
+  perform registrar_evento(null, 'confirmar_email', jsonb_build_object('email', e));
+  return em;
+end $$;
+revoke all on function public.confirmar_email(uuid) from public, anon;
+grant execute on function public.confirmar_email(uuid) to authenticated;

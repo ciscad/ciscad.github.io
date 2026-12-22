@@ -64,7 +64,7 @@
 ## Fluxo da página
 - **Candidato:**
   1. Lista de turmas abertas.
-  2. Login ou criação de conta (e-mail e senha).
+  2. Login ou criação de conta (e-mail e senha). O link de confirmação do e-mail vale 24 h. Na aba Entrar há "Reenviar e-mail de confirmação" (`sb.auth.resend`, type `signup`), destacado quando o login falha por e-mail não confirmado; se a pessoa abre um link vencido ou inválido, a página lê o `#error_code` do endereço e explica o que fazer. A CIS pode confirmar o e-mail de uma conta em Usuários e equipe (RPC `confirmar_email(p_user)`, só CIS, registrada em `eventos`).
   3. Cinco etapas: Inscrição, Documentos (requisitos 14.1 a 14.7 do PPC), Teste, Entrevista (escolhe um horário livre) e Resultado.
   - **14.2 Preparo para ensinar:** três formas com documento e uma alternativa (`FORMA_ALT`: sem curso nem experiência em ensino, quer atuar como multiplicador). Na alternativa, o candidato explica em texto (`candidatos.ensino_justificativa`, por `salvar_declaracoes`), o arquivo é opcional e a CIS vê a explicação na conferência e um ponto de atenção no perfil.
 - **CIS/Sinesp:** três áreas no topo (`AREAS_CIS` no `app.js`). **Seleção** e **Curso** têm o seletor da turma em trabalho; **Configurações gerais** vale para todas as turmas e não mostra seletor. Seleção: etapas 1 a 5 abaixo. Curso: QTS, Instrutores, Selecionados e matrícula (com a lista de presença), Frequência e Notas. Configurações gerais: Usuários e equipe.

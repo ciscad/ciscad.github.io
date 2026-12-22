@@ -409,3 +409,4 @@ nav.steps.abas button span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-
 .btn.xdel{color:#B42318;border-color:#F3C2BD}.btn.xdel:hover{background:#FEF3F2}
 .zona{margin-top:16px;padding:12px 14px;border:1px dashed #F3C2BD;border-radius:10px;background:#FFFBFA}.zona h3{margin:0 0 4px;color:#B42318;font-size:15px}
 .formas{margin-bottom:8px;display:grid;gap:6px}.formas label.checks{display:flex;flex-wrap:nowrap;gap:8px;align-items:flex-start;margin:0}.formas label.checks input{margin-top:4px;flex:none}
+.reenvio{margin-top:14px;padding-top:12px;border-top:1px solid #E3E8EE}.reenvio p{margin:0 0 8px}.reenvio.alerta{border:1px solid #f39f27;background:color-mix(in srgb,#f39f27 12%,#fff);border-radius:10px;padding:12px}
