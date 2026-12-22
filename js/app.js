@@ -15,10 +15,13 @@ const TZ = 'America/Sao_Paulo';
 /* ======================= conteúdo fixo ======================= */
 const PAPEIS = ['Gestor operacional', 'Ponto focal institucional', 'Administrador funcional (GSO)', 'Facilitador local', 'Suporte local (Nível 2)'];
 const NENHUM = 'Nenhum destes papéis';
-const FORMAS = ['Experiência como docente, instrutor ou multiplicador', 'Formação ou curso específico de docência (licenciatura, pedagogia, formação de instrutores)', 'Curso Docência e Segurança Pública: Noções Básicas (EaD Senasp, 30 h) ou equivalente, de mesmo tema e carga horária igual ou maior'];
+const FORMA_ALT = 'Ainda não tenho curso nem experiência em ensino, mas quero atuar como multiplicador na minha instituição (a coordenação do curso vai analisar)';
+const FORMAS = ['Experiência como docente, instrutor ou multiplicador', 'Formação ou curso específico de docência (licenciatura, pedagogia, formação de instrutores)', 'Curso Docência e Segurança Pública: Noções Básicas (EaD Senasp, 30 h) ou equivalente, de mesmo tema e carga horária igual ou maior', FORMA_ALT];
+// 14.2 atendido: pela opção alternativa basta a explicação (arquivo opcional); nas outras, o documento
+const ensinoOk = c => c.formaEnsino === FORMA_ALT ? !!(c.ensinoJust || '').trim() : !!(c.docs.ensino && c.formaEnsino);
 const REQS = [
   { k: 'cadoc', t: '14.1 CADOC concluído', d: 'Certificado do EaD Senasp', up: 1 },
-  { k: 'ensino', t: '14.2 Preparo para ensinar', d: 'Escolha a forma de comprovação e envie o documento: declaração da instituição, diploma ou certificado', up: 1 },
+  { k: 'ensino', t: '14.2 Preparo para ensinar', d: 'Escolha a forma de comprovação e envie o documento: declaração da instituição, diploma ou certificado. Sem curso nem experiência em ensino, use a última opção e explique: a coordenação analisa.', up: 1 },
   { k: 'oficio', t: '14.3 e 14.4 Vínculo e anuência da chefia', d: 'Ofício de indicação assinado pela chefia, no modelo do curso (um ofício pode relacionar vários indicados, em tabela): papéis, liberação integral e autorização para atuar na equipe local', up: 1 },
   { k: 'at', t: '14.5 Cadastro no Ambiente de Treinamento', d: 'Faça o pré-cadastro no Ambiente de Treinamento e envie para aprovação. A CIS/Sinesp confere pelo CPF; não precisa enviar arquivo.', up: 0 },
   { k: 'cel', t: '14.6 Smartphone compatível', d: 'Declaração nesta página, com sistema e versão', up: 0 },
@@ -102,12 +105,12 @@ function toC(r, t, docs = [], confs = [], ent = null, hor = null) {
   const c = blank();
   Object.assign(c, { id: r.id, nome: r.nome, cpf: cpfFmt(r.cpf), nasc: r.nascimento || '', email: r.email, tel: r.telefone, cargo: r.cargo, matricula: r.matricula || '', inst: r.instituicao, unidade: r.unidade, mun: r.municipio, chefe: r.chefe, chefeEmail: r.chefe_email,
     papeis: r.papeis || [], chefia: r.chefia || '', chefiaCiente: !!r.chefia_ciente, disp: r.disponibilidade || '', sit: r.situacao_central || '', sisAtual: r.registro_atual || '', tempo: r.experiencia_despacho || '',
-    digUso: r.uso_ferramentas || '', sisAdm: r.ja_fez || [], plano: r.plano || '', formaEnsino: r.forma_ensino || '', inscrito: true, userId: r.user_id, inscritoEm: r.inscrito_em,
+    digUso: r.uso_ferramentas || '', sisAdm: r.ja_fez || [], plano: r.plano || '', formaEnsino: r.forma_ensino || '', ensinoJust: r.ensino_justificativa || '', inscrito: true, userId: r.user_id, inscritoEm: r.inscrito_em,
     decl: { so: r.decl_so || '', ver: r.decl_versao || '', equip: !!r.decl_equip, pre: !!r.decl_pre_cadastro }, pre: r.pre_status || '', motivo: r.pre_motivo || '' });
   DIG.forEach(d => { c['dg_' + d.k] = (r.habilidades || {})[d.k] || '' });
   docs.forEach(d => { c.docs[d.requisito] = d.nome_arquivo; c.docPath[d.requisito] = d.caminho });
   confs.forEach(x => { if (x.conferido) c.conf[x.requisito] = 1 });
-  if (t) c.teste = { t0: t.iniciado_em ? Date.parse(t.iniciado_em) : null, a: t.a_enviado_em ? (t.a_texto || '') : null, aNat: t.a_natureza, aFato: t.a_fato, aChk: t.a_checks, aAuto: t.a_auto == null ? null : +t.a_auto, aOk: t.a_elementos, aDesc: +t.a_desconto || 0, b: t.b_enviado_em ? +t.b_pontos : null, c: t.c_enviado_em ? +t.c_pontos : null, bResp: t.b_respostas || null, cResp: t.c_respostas || null };
+  if (t) c.teste = { t0: t.iniciado_em ? Date.parse(t.iniciado_em) : null, a: t.a_enviado_em ? (t.a_texto || '') : null, aNat: t.a_natureza, aFato: t.a_fato, aChk: t.a_checks, aAuto: t.a_auto == null ? null : +t.a_auto, aOk: t.a_elementos, aAud: t.a_audicoes, aDesc: +t.a_desconto || 0, b: t.b_enviado_em ? +t.b_pontos : null, c: t.c_enviado_em ? +t.c_pontos : null, bResp: t.b_respostas || null, cResp: t.c_respostas || null };
   if (ent) c.ficha = { com: ent.niveis?.com ?? '', dig: ent.niveis?.dig ?? '', disp: ent.niveis?.disp ?? '', j: ent.justificativas || {} };
   if (hor) { c.slot = hor.inicio; c.slotId = hor.id; c.avaliador = hor.avaliador_id }
   return c;
@@ -117,7 +120,7 @@ const aDefasada = c => !!c.teste.aOk && Array.isArray(G.gab.a_elementos) && c.te
 const scoreA = c => c.teste.aOk && !aDefasada(c) ? Math.max(0, Math.round((c.teste.aOk.reduce((a, b) => a + b, 0) * 30 / Math.max(1, c.teste.aOk.length) + (c.teste.aAuto || 0) - (+c.teste.aDesc || 0)) * 10) / 10) : null;
 const total = c => { const a = scoreA(c); if (a == null || c.teste.b == null || c.teste.c == null) return null; return Math.round((a + c.teste.b + c.teste.c) * 10) / 10 };
 const docsOk = c => reqList().every(r => c.conf[r.k]);
-const docsSent = c => reqList().filter(r => r.up ? c.docs[r.k] && (r.k !== 'ensino' || c.formaEnsino) : r.k === 'at' ? c.decl.pre : r.k === 'cel' ? c.decl.so && c.decl.ver : c.decl.equip).length;
+const docsSent = c => reqList().filter(r => r.k === 'ensino' ? ensinoOk(c) : r.up ? c.docs[r.k] : r.k === 'at' ? c.decl.pre : r.k === 'cel' ? c.decl.so && c.decl.ver : c.decl.equip).length;
 const fichaRes = c => { const v = ['com', 'dig', 'disp'].map(k => c.ficha[k]); if (v.some(x => x === '' || x == null)) return ''; const n = v.map(Number); return n.includes(0) || n.reduce((a, b) => a + b, 0) < 4 ? 'inapto' : 'apto' };
 const finalRes = c => c.recFinal ? c.recFinal : c.pre === 'inapto' ? 'inapto' : c.pre !== 'apto' ? '' : fichaRes(c);   // recFinal: revisto em recurso
 
@@ -341,10 +344,10 @@ ${aberto ? '' : `<p class="pill no">As inscrições desta turma terminaram em ${
 function docs(c) {
   return `<section class="card"><h2>Documentos e declarações</h2><p class="lead">Um item por requisito da seção 14 do PPC. Arquivos em PDF, JPG ou PNG, até 10 MB. Um arquivo novo substitui o anterior e volta para conferência.</p>
 ${reqList().map(r => `<div class="req"><div><b>${esc(r.t)}</b><small>${esc(r.d)}</small></div><div>${
-  r.up ? `${r.k === 'ensino' ? `<div style="margin-bottom:8px">${FORMAS.map(f => `<label class="checks" style="font-weight:400"><input type="radio" name="forma" value="${esc(f)}" ${c.formaEnsino === f ? 'checked' : ''}> ${esc(f)}</label>`).join('')}</div>` : ''}${r.k === 'oficio' ? `<a class="btn ghost" href="${OFICIO_URL}" download style="margin-bottom:8px;text-decoration:none;display:inline-flex;gap:6px;align-items:center"><i class="fas fa-file-word"></i> Baixar modelo de ofício (.docx)</a><br>` : ''}<input type="file" data-doc="${r.k}" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="${esc(r.t)}">${c.docs[r.k] ? `<small>Enviado: ${esc(c.docs[r.k])}</small>` : ''}`
+  r.up ? `${r.k === 'ensino' ? `<div class="formas">${FORMAS.map(f => `<label class="checks" style="font-weight:400"><input type="radio" name="forma" value="${esc(f)}" ${c.formaEnsino === f ? 'checked' : ''}> ${esc(f)}</label>`).join('')}</div>${c.formaEnsino === FORMA_ALT ? `<label style="margin-bottom:8px">Conte por que quer atuar como multiplicador e como pretende se preparar para ensinar <span class="note">(obrigatório nesta opção; é o que a coordenação vai analisar)</span><textarea id="ensJust" maxlength="2000" style="min-height:90px">${esc(c.ensinoJust)}</textarea></label><span class="note" style="display:block;margin-bottom:4px">Se tiver algo que ajude na análise (declaração da chefia, por exemplo), anexe abaixo. É opcional.</span>` : ''}` : ''}${r.k === 'oficio' ? `<a class="btn ghost" href="${OFICIO_URL}" download style="margin-bottom:8px;text-decoration:none;display:inline-flex;gap:6px;align-items:center"><i class="fas fa-file-word"></i> Baixar modelo de ofício (.docx)</a><br>` : ''}<input type="file" data-doc="${r.k}" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="${esc(r.t)}">${c.docs[r.k] ? `<small>Enviado: ${esc(c.docs[r.k])}</small>` : ''}`
   : r.k === 'cel' ? `<div class="grid"><label>Sistema<select id="so"><option value="">Escolha</option>${['Android', 'iOS'].map(o => `<option ${c.decl.so === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label><label>Versão<input type="text" id="ver" value="${esc(c.decl.ver)}"></label></div>`
   : r.k === 'equip' ? `<label class="checks"><input type="checkbox" id="equip" ${c.decl.equip ? 'checked' : ''}> Declaro dispor de computador com câmera, microfone e conexão estável</label>`
-  : r.k === 'at' ? preCad(c) : ''}</div><div>${c.conf[r.k] ? pill('apto', 'Conferido') : pill('', (r.up ? c.docs[r.k] : r.k === 'at' ? c.decl.pre : r.k === 'cel' ? c.decl.so && c.decl.ver : c.decl.equip) ? 'Em conferência' : 'Falta')}</div></div>`).join('')}
+  : r.k === 'at' ? preCad(c) : ''}</div><div>${c.conf[r.k] ? pill('apto', 'Conferido') : pill('', (r.k === 'ensino' ? ensinoOk(c) : r.up ? c.docs[r.k] : r.k === 'at' ? c.decl.pre : r.k === 'cel' ? c.decl.so && c.decl.ver : c.decl.equip) ? 'Em conferência' : 'Falta')}</div></div>`).join('')}
 ${c.pre === 'pendencia' ? `<p class="pill no">Pendência: ${esc(c.motivo)}</p>` : ''}</section>`
 }
 const preCad = c => `<div class="pre"><div class="row" style="margin:0 0 8px;gap:8px;flex-wrap:wrap">
@@ -371,17 +374,17 @@ function teste(c) {
   const t = c.teste;
   if (!t.t0) return `<section class="card intro"><h2>Teste prático de habilidades</h2>
 ${c.tent ? `<p class="pill ok" style="white-space:normal">A CIS/Sinesp liberou uma nova tentativa do teste (${c.tent + 1}ª). Ela vale do zero: faça as três partes de novo.</p>` : ''}<p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte. Mínimo de 60 pontos no total, somado à conferência dos documentos.</p>
-<ul><li><b>A. Registro de chamado</b> (40 pontos, cerca de 2 minutos): ouvir um chamado e registrá-lo numa tela parecida com a do Sinesp CAD. O áudio toca uma só vez; use fone de ouvido.</li>
+<ul><li><b>A. Registro de chamado</b> (40 pontos, cerca de 2 minutos): ouvir um chamado e registrá-lo numa tela parecida com a do Sinesp CAD. Você pode ouvir o áudio até duas vezes; use fone de ouvido.</li>
 <li><b>B. Leitura de mapa</b> (30 pontos, cerca de 5 minutos): localizar chamados no mapa e escolher a região de atuação e a viatura mais próxima.</li>
 <li><b>C. Planilha</b> (30 pontos, cerca de 8 minutos): baixar uma planilha em Excel e responder três perguntas usando filtros.</li></ul>
 <p class="note">O relógio começa quando você clicar abaixo e não para se você fechar a página. Ao fim do tempo, as partes não enviadas ficam sem pontos. Faça num computador, com Excel ou outro programa de planilhas instalado.</p>
 ${c.inscrito ? '<div class="row"><button class="btn red" id="iniciar"><i class="fas fa-stopwatch"></i> Iniciar o teste agora</button></div>' : '<p class="pill no">Faça a inscrição primeiro.</p>'}</section>`;
   if (tentEncerrada(c)) return testeEncerrado(c);
-  const audioUsado = t.a === null && sessionStorage.getItem(audKey(c)) === '1';
+  const audVez = t.a === null ? +(sessionStorage.getItem(audKey(c)) || 0) : 0, audioUsado = audVez > 0;
   return `<section class="card"><h2>Teste prático de habilidades</h2><p class="lead">Três partes em ${G.minutos} minutos no total, uma única tentativa por parte.</p>
 ${fimTeste(c) ? `<div class="row"><div class="timer">00:00</div><span class="pill ok">Teste enviado. Pontos automáticos: B ${t.b} de 30 · C ${t.c} de 30. A parte A é corrigida pela CIS/Sinesp.</span></div>` : `<div class="row"><div class="timer" id="clock">${G.minutos}:00</div><span class="note">Tempo total do teste, contado desde o início. Cada parte enviada não pode ser enviada de novo.</span></div>`}</section>
 <section class="card"><h2>A. Registro de chamado <span class="note">40 pontos</span></h2>
-<p class="lead">A tela imita a de chamado do Sinesp CAD. Ouça o chamado e, enquanto o áudio toca, descreva os fatos em "Diga o que está acontecendo!", classifique a natureza e marque as perguntas que se aplicam. Ao fim do áudio, você tem 60 segundos para concluir; depois a tela trava e a parte A é enviada. O áudio toca uma só vez.</p>
+<p class="lead">A tela imita a de chamado do Sinesp CAD. Ouça o chamado e, enquanto o áudio toca, descreva os fatos em "Diga o que está acontecendo!", classifique a natureza e marque as perguntas que se aplicam. Ao fim do áudio, você tem 60 segundos para concluir. Nesse tempo, se precisar, pode ouvir o áudio mais uma vez: ao fim da segunda vez, ganha outros 60 segundos. Quando o tempo zera, a tela trava e a parte A é enviada.</p>
 <div class="big" id="bigBox" ${t.a !== null ? 'hidden' : ''}><div class="bwrap"><span class="bl" id="bigLbl">Tempo do áudio</span><span class="bt" id="bigT">0:00</span><span class="bs" id="bigS">de ${mmss(audSeg())}</span></div><div class="bbar"><i id="bigBar"></i></div></div>
 <div class="cad"><div class="side"><div class="rail" aria-hidden="true"><span><i class="fas fa-cog"></i>Parametr.</span><span><i class="fas fa-th-large"></i>Dashboard</span><span><i class="fas fa-car-side"></i>Despacho</span><span><i class="fas fa-search"></i>Pesquisar</span></div><div class="main">
 <div class="crumb"><span><i class="fas fa-home"></i> &gt; Chamado</span><b>Cad-Ocorrências</b></div>
@@ -397,7 +400,7 @@ ${fimTeste(c) ? `<div class="row"><div class="timer">00:00</div><span class="pil
 <div class="foot"><button class="bb w" type="button" disabled>Cancelar</button><button class="bb" type="button" disabled>Encaminhar</button></div>
 </div></div></div>
 <p class="note">Duração do áudio: ${mmss(audSeg())}. Naturezas fictícias, só para o teste.</p>
-<div class="row">${t.a !== null ? '<span class="pill ok">Parte A enviada. A narrativa é corrigida pela CIS/Sinesp.</span>' : audioUsado ? '<button class="btn red" id="sendA">Enviar parte A</button><span class="note">O áudio já foi tocado nesta sessão. Conclua e envie.</span>' : '<button class="btn red" id="startA">Ouvir o chamado e começar</button>'}<span id="aStat" class="note" aria-live="polite"></span></div></section>
+<div class="row">${t.a !== null ? '<span class="pill ok">Parte A enviada. A narrativa é corrigida pela CIS/Sinesp.</span>' : audioUsado ? `<button class="btn red" id="sendA">Enviar parte A</button>${audVez < 2 ? '<button class="btn ghost" id="againA"><i class="fas fa-rotate-right"></i> Ouvir mais uma vez (+1 min)</button>' : ''}<span class="note">O áudio já foi tocado ${audVez < 2 ? 'uma vez' : 'duas vezes'} nesta sessão. Conclua e envie.</span>` : '<button class="btn red" id="startA">Ouvir o chamado e começar</button>'}<span id="aStat" class="note" aria-live="polite"></span></div></section>
 <section class="card"><h2>B. Leitura de mapa <span class="note">30 pontos</span></h2>
 <p class="lead">Mapa no padrão do Sinesp CAD, com 12 marcadores numerados, as regiões de atuação desenhadas e as unidades de serviço livres. Para cada chamado, responda três perguntas:</p>
 <ol class="bq"><li><b>Marcador:</b> qual marcador numerado corresponde ao endereço do chamado.</li>
@@ -470,9 +473,10 @@ ${[100, 200, 300].map(y => `<text x="596" y="${y + 4}" font-size="10" fill="#5f6
 }
 function readA() { return { texto: $('#txtA').value.trim(), nat: $('#aNat').value, fato: $('#aFato').value, chk: $$('[data-chk]').map(x => x.checked ? 1 : 0) } }
 async function sendA() {
-  const c = G.me, a = readA();
-  $$('[data-a]').forEach(e => e.disabled = true);
-  try { await run(async () => must(await sb.rpc('enviar_parte_a', { p_turma: G.turma.id, p_texto: a.texto, p_natureza: a.nat, p_fato: a.fato, p_checks: a.chk })), 'Parte A enviada.') } catch (e) { }
+  const c = G.me, a = readA(), vez = Math.min(2, Math.max(1, +(sessionStorage.getItem(audKey(c)) || 1)));
+  if (cdA) { clearInterval(cdA); cdA = null } try { curAudio && curAudio.pause() } catch (e) { }
+  $$('[data-a]').forEach(e => e.disabled = true); $$('#againA,#sendA').forEach(b => b.disabled = true);
+  try { await run(async () => must(await sb.rpc('enviar_parte_a', { p_turma: G.turma.id, p_texto: a.texto, p_natureza: a.nat, p_fato: a.fato, p_checks: a.chk, p_audicoes: vez })), 'Parte A enviada.') } catch (e) { }
   sessionStorage.removeItem(audKey(c));
   await reload();
 }
@@ -482,21 +486,24 @@ function enableA() {
   ta.oninput = () => { $('#aCnt').textContent = 'Caracteres Restantes: ' + (10000 - ta.value.length) };
   $('#aNat').onchange = () => { $('#natCard').textContent = $('#aNat').value || 'Natureza Inicial Não Informada' };
 }
-async function playA() {
-  const c = G.me; const st = $('#aStat'), btn = $('#startA'), ck = $('#aClock'); btn.disabled = true;
-  let src; try { src = await audioSrc() } catch (e) { btn.disabled = false; st.textContent = 'Não foi possível carregar o áudio: ' + errMsg(e); return }
+let cdA = null;   // contagem dos 60 s depois do áudio
+async function playA(vez = 1) {
+  const c = G.me; const st = $('#aStat'), btn = vez === 2 ? $('#againA') : $('#startA'), ck = $('#aClock'); if (btn) btn.disabled = true;
+  let src; try { src = await audioSrc() } catch (e) { if (btn) btn.disabled = false; st.textContent = 'Não foi possível carregar o áudio: ' + errMsg(e); return }
+  if (cdA) { clearInterval(cdA); cdA = null } ck.style.color = '';
   const au = new Audio(src); curAudio = au;
   let total = audSeg(), t0 = Date.now(), done = false;
   const big = (lbl, t, sub, pct, hot) => { $('#bigLbl').textContent = lbl; $('#bigT').textContent = t; $('#bigS').textContent = sub; $('#bigBar').style.width = pct + '%'; $('#bigBox').classList.toggle('hot', !!hot) };
   au.onloadedmetadata = () => { total = Math.round(au.duration) || total };
-  try { await au.play() } catch (e) { btn.disabled = false; st.textContent = 'Não foi possível tocar o áudio. Verifique o som do computador e clique de novo.'; return }
-  sessionStorage.setItem(audKey(c), '1');
-  t0 = Date.now(); enableA(); st.textContent = 'Áudio tocando.'; btn.remove();
+  try { await au.play() } catch (e) { if (btn) btn.disabled = false; st.textContent = 'Não foi possível tocar o áudio. Verifique o som do computador e clique de novo.'; return }
+  sessionStorage.setItem(audKey(c), String(vez));
+  t0 = Date.now(); enableA(); st.textContent = vez === 2 ? 'Áudio tocando pela segunda e última vez.' : 'Áudio tocando.'; $$('#startA,#againA').forEach(b => b.remove());
   const iv = sI(() => { if (done) return; const e = (Date.now() - t0) / 1000; ck.textContent = `${mmss(Math.min(e, total))} / ${mmss(total)}`; big('Tempo do áudio', mmss(Math.min(e, total)), 'de ' + mmss(total), Math.min(100, e / total * 100)) }, 250);
   const finish = () => {
     if (done) return; done = true; clearInterval(iv); ck.textContent = `${mmss(total)} / ${mmss(total)}`; let n = 60;
     const show = () => { st.textContent = `Áudio encerrado. ${n} segundos para concluir.`; ck.textContent = `${mmss(n)} para concluir`; ck.style.color = '#dc2f02'; big('Tempo para concluir', mmss(n), 'a tela trava em zero', n / 60 * 100, true) };
-    show(); const cd = sI(() => { n--; show(); if (n <= 0) { clearInterval(cd); sendA() } }, 1000);
+    show(); cdA = sI(() => { n--; show(); if (n <= 0) { clearInterval(cdA); cdA = null; sendA() } }, 1000);
+    if (vez === 1) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost'; b.id = 'againA'; b.innerHTML = '<i class="fas fa-rotate-right"></i> Ouvir mais uma vez (+1 min)'; b.onclick = () => playA(2); st.before(b) }
   };
   au.onended = finish;
 }
@@ -531,6 +538,7 @@ function bindCand() {
   // documentos e declarações
   const decl = async (p, msg) => { try { await run(async () => must(await sb.rpc('salvar_declaracoes', { p_turma: G.turma.id, p })), msg); await reload() } catch (e) { } };
   $$('[name=forma]').forEach(r => r.onchange = () => decl({ forma_ensino: r.value }, 'Forma de comprovação salva.'));
+  const ej = $('#ensJust'); if (ej) ej.onchange = () => decl({ ensino_justificativa: ej.value.trim() }, 'Explicação salva.');
   $$('[data-doc]').forEach(inp => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
     if (f.size > 10 * 1024 * 1024) { toast('Arquivo maior que 10 MB.', true); inp.value = ''; return }
@@ -550,7 +558,8 @@ function bindCand() {
   const eq = $('#equip'); if (eq) eq.onchange = () => decl({ decl_equip: eq.checked }, 'Declaração salva.');
   // teste
   const ini = $('#iniciar'); if (ini) ini.onclick = async () => { ini.disabled = true; try { await run(async () => must(await sb.rpc('iniciar_teste', { p_turma: G.turma.id }))); await reload() } catch (e) { ini.disabled = false } };
-  const sa = $('#startA'); if (sa) sa.onclick = playA;
+  const sa = $('#startA'); if (sa) sa.onclick = () => playA(1);
+  const ag = $('#againA'); if (ag) ag.onclick = () => playA(2);
   const sd = $('#sendA'); if (sd) { enableA(); sd.onclick = () => { sd.disabled = true; sendA() } }
   drawMap();
   const fB = $('#fB'); if (fB) fB.onsubmit = async e => {
@@ -710,6 +719,7 @@ function perfilAnalise(c) {
   if (papeis.includes(P_GES) && c.tempo === 'Nenhuma') at.push(['wait', 'Indicado como gestor operacional sem experiência em atendimento e despacho.']);
   if (c.tempo === 'Nenhuma' && !papeis.includes(P_GES)) at.push(['idle', 'Sem experiência em atendimento e despacho (comum em central que está implantando o primeiro sistema).']);
   const pl = nivelDig(c.dg_planilha), mp = nivelDig(c.dg_mapas);
+  if (c.formaEnsino === FORMA_ALT) at.push(['wait', 'Preparo para ensinar (14.2) pela opção alternativa: sem curso nem experiência em ensino, quer atuar como multiplicador. Analisar a explicação na conferência e na entrevista.']);
   if ((pl >= 0 && pl <= 1) || (mp >= 0 && mp <= 1)) at.push(['idle', `Habilidade ${[pl >= 0 && pl <= 1 ? 'em planilha' : '', mp >= 0 && mp <= 1 ? 'em mapas digitais' : ''].filter(Boolean).join(' e ')} declarada como básica ou sem uso (são usadas nas partes B e C do teste e no curso).`]);
   return { frases, at, niv };
 }
@@ -735,8 +745,8 @@ function detail(c, modo) {
   const cis = isCis();
   return `<section class="card"><h2>${esc(c.nome)}</h2>${perfil(c)}
 ${c.papeis.includes(NENHUM) ? '<p class="pill no">Não indicado para nenhum papel da equipe local: inapto na pré-qualificação (item 7.1 do PPC).</p>' : ''}
-${cis && modo === 'pre' ? `<h3>Conferência dos requisitos</h3>${reqList().map(r => `<div class="req"><div><b>${esc(r.t)}</b><small>${r.k === 'ensino' ? esc((c.formaEnsino || 'Forma não escolhida') + ' · ') : ''}${r.up ? (c.docs[r.k] ? `<a href="#" data-open="${esc(c.docPath[r.k])}">${esc(c.docs[r.k])}</a>` : 'Não enviado') : r.k === 'cel' ? esc((c.decl.so || '–') + ' ' + (c.decl.ver || '')) : r.k === 'equip' ? (c.decl.equip ? 'Declarado' : 'Não declarado') : (c.decl.pre ? 'Diz que enviou o pré-cadastro · ' : 'Não declarou o pré-cadastro · ') + 'consultar o CPF no Ambiente de Treinamento'}</small></div><div></div><label class="checks"><input type="checkbox" data-conf="${r.k}" ${c.conf[r.k] ? 'checked' : ''}> Conferido</label></div>`).join('')}
-<h3>Correção da parte A</h3><p class="note">Automático: natureza ${esc(c.teste.aNat || '–')} ${c.teste.aNat ? (c.teste.aNat === gNat ? '(certa, 6 pts)' : '(errada, 0)') : ''} · perguntas ${c.teste.aAuto == null ? '–' : Math.round(((c.teste.aAuto || 0) - (c.teste.aNat === gNat ? 6 : 0)) * 10) / 10} de 4 pts${gChk.length ? ' (gabarito: ' + CHKS.filter((_, i) => gChk[i]).map(x => x[1]).join('; ') + ')' : ''}. Narrativa: 30 pts divididos entre ${elem.length} elementos.</p><p class="note">Narrativa do candidato:</p><p style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap">${esc(c.teste.a ?? 'Parte A ainda não feita.')}</p>
+${cis && modo === 'pre' ? `<h3>Conferência dos requisitos</h3>${reqList().map(r => `<div class="req"><div><b>${esc(r.t)}</b><small>${r.k === 'ensino' ? esc((c.formaEnsino || 'Forma não escolhida') + ' · ') + (c.formaEnsino === FORMA_ALT ? `<span class="pill wait">Opção alternativa: analisar</span><br><i>“${esc(c.ensinoJust || 'sem explicação')}”</i><br>` : '') : ''}${r.up ? (c.docs[r.k] ? `<a href="#" data-open="${esc(c.docPath[r.k])}">${esc(c.docs[r.k])}</a>` : 'Não enviado') : r.k === 'cel' ? esc((c.decl.so || '–') + ' ' + (c.decl.ver || '')) : r.k === 'equip' ? (c.decl.equip ? 'Declarado' : 'Não declarado') : (c.decl.pre ? 'Diz que enviou o pré-cadastro · ' : 'Não declarou o pré-cadastro · ') + 'consultar o CPF no Ambiente de Treinamento'}</small></div><div></div><label class="checks"><input type="checkbox" data-conf="${r.k}" ${c.conf[r.k] ? 'checked' : ''}> Conferido</label></div>`).join('')}
+<h3>Correção da parte A</h3>${c.teste.a != null && c.teste.aAud ? `<p class="note"><b>Ouviu o áudio ${c.teste.aAud === 2 ? 'duas vezes (usou a segunda chance, com mais 1 min)' : 'uma vez'}.</b></p>` : ''}<p class="note">Automático: natureza ${esc(c.teste.aNat || '–')} ${c.teste.aNat ? (c.teste.aNat === gNat ? '(certa, 6 pts)' : '(errada, 0)') : ''} · perguntas ${c.teste.aAuto == null ? '–' : Math.round(((c.teste.aAuto || 0) - (c.teste.aNat === gNat ? 6 : 0)) * 10) / 10} de 4 pts${gChk.length ? ' (gabarito: ' + CHKS.filter((_, i) => gChk[i]).map(x => x[1]).join('; ') + ')' : ''}. Narrativa: 30 pts divididos entre ${elem.length} elementos.</p><p class="note">Narrativa do candidato:</p><p style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;white-space:pre-wrap">${esc(c.teste.a ?? 'Parte A ainda não feita.')}</p>
 ${aDefasada(c) ? `<p class="warnbox amber"><i class="fas fa-triangle-exclamation"></i> Esta narrativa foi corrigida quando o gabarito tinha ${c.teste.aOk.length} elementos; hoje ele tem ${elem.length}. A nota da parte A fica pendente até você marcar de novo os elementos abaixo.</p>` : ''}
 ${c.teste.a != null ? `${elem.map((e, i) => `<label class="checks"><input type="checkbox" data-el="${i}" ${c.teste.aOk && !aDefasada(c) && c.teste.aOk[i] ? 'checked' : ''}> ${esc(e)} <span class="note">${Math.round(30 / elem.length * 10) / 10} pts</span></label>`).join('')}
 <label style="max-width:260px">Desconto por informação errada<input type="number" id="aDesc" min="0" max="40" value="${esc(c.teste.aDesc)}"></label>` : ''}` : ''}

@@ -133,6 +133,8 @@ create table if not exists public.candidatos (
 );
 -- data de nascimento (relação de discentes do modelo Senasp)
 alter table public.candidatos add column if not exists nascimento date;
+-- 14.2 pela opção alternativa (sem curso nem experiência em ensino): o candidato explica, a coordenação analisa
+alter table public.candidatos add column if not exists ensino_justificativa text;
 create index if not exists candidatos_turma on public.candidatos (turma_id);
 
 -- Documentos enviados (o arquivo fica no Storage)
@@ -194,6 +196,8 @@ create table if not exists public.gabarito_turma (
 );
 -- Áudio próprio da turma ({caminho, segundos, nome, enviado_em}); vazio = áudio padrão
 alter table public.turmas add column if not exists audio jsonb;
+-- quantas vezes o candidato ouviu o áudio da parte A (1 ou 2: a segunda dá mais 60 s para digitar)
+alter table public.testes add column if not exists a_audicoes smallint;
 
 -- gabarito em vigor para a turma: o próprio, se houver; senão, o padrão
 create or replace function public.gab(p_turma uuid, p_chave text) returns jsonb
@@ -525,6 +529,7 @@ drop function if exists public.salvar_declaracoes(jsonb);
 drop function if exists public.registrar_documento(text,text,text);
 drop function if exists public.iniciar_teste();
 drop function if exists public.enviar_parte_a(text,text,text,int[]);
+drop function if exists public.enviar_parte_a(uuid,text,text,text,int[]);
 drop function if exists public.enviar_parte_b(jsonb);
 drop function if exists public.enviar_parte_c(jsonb);
 drop function if exists public.horarios_disponiveis();
@@ -587,6 +592,7 @@ begin
   if c.id is null then raise exception 'Faça a inscrição primeiro.'; end if;
   update candidatos set
     forma_ensino      = coalesce(p->>'forma_ensino', forma_ensino),
+    ensino_justificativa = coalesce(left(p->>'ensino_justificativa', 2000), ensino_justificativa),
     decl_so           = coalesce(p->>'decl_so', decl_so),
     decl_versao       = coalesce(p->>'decl_versao', decl_versao),
     decl_equip        = coalesce((p->>'decl_equip')::boolean, decl_equip),
@@ -643,7 +649,7 @@ begin
 end $$;
 revoke all on function public._teste_aberto(uuid) from public, anon, authenticated;
 
-create or replace function public.enviar_parte_a(p_turma uuid, p_texto text, p_natureza text, p_fato text, p_checks int[]) returns numeric
+create or replace function public.enviar_parte_a(p_turma uuid, p_texto text, p_natureza text, p_fato text, p_checks int[], p_audicoes int default 1) returns numeric
 language plpgsql security definer set search_path = public as $$
 declare c candidatos; t testes; g_nat text; g_chk int[]; v numeric := 0; i int;
 begin
@@ -658,8 +664,8 @@ begin
     if coalesce(p_checks[i],0) = g_chk[i] then v := v + 0.8; end if;
   end loop;
   update testes set a_texto = left(p_texto, 10000), a_natureza = p_natureza, a_fato = p_fato, a_checks = p_checks,
-    a_auto = v, a_enviado_em = now() where candidato_id = c.id;
-  perform registrar_evento(c.id, 'teste_a', null);
+    a_auto = v, a_enviado_em = now(), a_audicoes = least(greatest(coalesce(p_audicoes, 1), 1), 2) where candidato_id = c.id;
+  perform registrar_evento(c.id, 'teste_a', jsonb_build_object('audicoes', least(greatest(coalesce(p_audicoes, 1), 1), 2)));
   return v;
 end $$;
 
@@ -802,7 +808,7 @@ end $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function public.eh_cis(), public.eh_avaliador(), public.eh_master(), public.meu_candidato(uuid),
   public.salvar_inscricao(jsonb), public.salvar_declaracoes(uuid,jsonb), public.registrar_documento(uuid,text,text,text),
-  public.minutos_teste(), public.iniciar_teste(uuid), public.enviar_parte_a(uuid,text,text,text,int[]), public.enviar_parte_b(uuid,jsonb),
+  public.minutos_teste(), public.iniciar_teste(uuid), public.enviar_parte_a(uuid,text,text,text,int[],int), public.enviar_parte_b(uuid,jsonb),
   public.enviar_parte_c(uuid,jsonb), public.horarios_disponiveis(uuid), public.agendar_entrevista(uuid), public.meu_resultado(uuid),
   public.definir_perfil(text,text[],text), public.avalia(uuid), public.tem_papel(text)
   to authenticated;
@@ -1010,7 +1016,7 @@ begin
   end if;
   insert into tentativas (candidato_id, teste, pre_status, pre_motivo, motivo, por)
   values (p_cand, coalesce(to_jsonb(t), '{}'::jsonb), c.pre_status, c.pre_motivo, nullif(trim(p_motivo), ''), auth.uid());
-  update testes set iniciado_em = null, a_texto = null, a_natureza = null, a_fato = null, a_checks = null, a_auto = null,
+  update testes set iniciado_em = null, a_texto = null, a_natureza = null, a_fato = null, a_checks = null, a_auto = null, a_audicoes = null,
     a_enviado_em = null, a_elementos = null, a_desconto = 0, b_respostas = null, b_pontos = null, b_enviado_em = null,
     c_respostas = null, c_pontos = null, c_enviado_em = null
   where candidato_id = p_cand;
